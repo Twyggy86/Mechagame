@@ -43,8 +43,9 @@ button[hidden] { display:none; }
 .legend { display:flex; gap:8px; flex-wrap:wrap; font-size:11px; color:var(--muted); }
 .note { font-size:11px; color:#ffb066; }
 .legend i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:3px; vertical-align:-1px; }
+.legend i.stripe { background:repeating-linear-gradient(135deg, #ff6a3a 0 2px, #3a2418 2px 5px); }
+#standrow:not(:has(button:not([hidden]))) { display:none; }
 #hint { position:absolute; right:8px; bottom:auto; font-size:11px; color:rgba(230,233,236,.55); pointer-events:none; display:none; }
-#standrow:not(:has(#stand:not([hidden]))) { display:none; }
 @media (min-width: 800px) {
   #top { right:auto; max-width:calc(100% - 70px); }
   #top h1 { font-size:14px; }

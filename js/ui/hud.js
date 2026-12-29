@@ -1,4 +1,6 @@
-import { ACC_NONE, ACC_RUN_JUMP, ACC_WALK, DEFENSE_HEXES_PER_BONUS, HEAT_MAX, HEAT_WARN, MODES, TERRAIN } from '../data/rules.js';
+import { ACC_NONE, ACC_RUN_JUMP, ACC_WALK, COOL_MANUAL, COOL_MANUAL_WATER, DEFENSE_HEXES_PER_BONUS, HEAT_MAX, HEAT_WARN, MANUAL_VULN, MODES, RESTART_ACC, RESTART_BP, TERRAIN } from '../data/rules.js';
+import { canManualShutdown } from '../rules/heat.js';
+import { routeTotalCost } from '../rules/movement.js';
 import { DIR_NAMES, key } from '../core/hex.js';
 import { rt } from '../core/runtime.js';
 import { S, budget, canAct, facingLocked, remaining, standCost } from '../core/state.js';
@@ -10,12 +12,14 @@ const $ = id => document.getElementById(id);
 
 export function updateHud(route) {
   $('turn').textContent = S.turn;
-  $('mp').textContent = (S.shutdown ? 0 : remaining()) + '/' + budget();
+  $('mp').textContent = ((S.shutdown && !S.manualShut) ? 0 : remaining()) + '/' + budget();
   const heat = Math.round(S.heat);
   $('heatv').textContent = heat + ' %';
   const hb = $('heatbar'); hb.style.width = heat + '%';
   hb.style.background = heat >= HEAT_MAX ? '#ff3b3b' : heat > HEAT_WARN ? '#ff8a33' : '#4fc3f7';
-  $('heatwarn').textContent = S.shutdown
+  $('heatwarn').textContent = S.manualShut && S.shutdown
+    ? 'Odstaveno – nehybný cíl, zranitelnost +' + MANUAL_VULN + ' % na zásah'
+    : S.shutdown
     ? (S.heat >= HEAT_MAX && !S.shutNext ? 'Vypnuto – mech je stále přehřátý, tento tah vynechá'
       : S.shutNext ? 'Vypnuto – přehřátí, mech vynechá i příští tah'
       : 'Vypnuto – přehřátí, tento tah vynechá') + (S.fallen ? ' · leží po pádu' : '')
@@ -25,8 +29,11 @@ export function updateHud(route) {
   $('pos').textContent = here.q + ', ' + here.r;
   $('face').textContent = DIR_NAMES[S.facing] + (S.fallen ? ' (leží)' : '');
   const mk = S.movedKind;
-  $('acc').textContent = mk === 'walk' ? ACC_WALK : (mk === 'run' || mk === 'jump') ? ACC_RUN_JUMP : ACC_NONE;
-  $('def').textContent = '+' + Math.floor(S.hexesMoved / DEFENSE_HEXES_PER_BONUS) + ' (' + S.hexesMoved + ' hexů)';
+  let acc = mk === 'walk' ? 10 : (mk === 'run' || mk === 'jump') ? 30 : 0;
+  if (S.restartPenalty) acc += RESTART_ACC;
+  $('acc').textContent = acc ? '−' + acc + ' %' : ACC_NONE;
+  const moved = S.manualShut ? 0 : S.hexesMoved;
+  $('def').textContent = '+' + Math.floor(moved / DEFENSE_HEXES_PER_BONUS) + ' (' + moved + ' hexů)';
   $('dmg').textContent = String(S.damage);
   $('twistv').textContent = (S.twist > 0 ? '+' : '') + Math.round(S.twist * 180 / Math.PI) + '°';
 
@@ -59,7 +66,8 @@ export function updateHud(route) {
   if (S.preview && route) {
     const t = TERRAIN[S.preview.t];
     const heatAdd = route.cost * MODES[S.mode].heat;
-    const afford = route.ok && route.cost <= remaining();
+    const totalCost = routeTotalCost(route);
+    const afford = route.ok && totalCost <= remaining();
     let extra = '';
     if (route.cut) extra += '<br><span class="warn">Trasa vede přes testovací pole – pohyb se zastaví na něm.</span>';
     if (rt.routeRisk.size) {
@@ -70,7 +78,7 @@ export function updateHud(route) {
     if (S.mode !== 'walk' && route.entries && route.entries.length) extra += '<br>Konečné natočení: ' + DIR_NAMES[plannedFinalFacing(route)] + (S.mode === 'run' ? ' (po běhu zamčeno)' : '');
     if (S.mode === 'walk' && S.holdFacing) extra += '<br>Drží natočení ' + DIR_NAMES[S.facing] + ' (couvání/úkroky).';
     html = '<b>' + t.name + '</b> · výška ' + S.preview.e + (t.note ? ' · ' + t.note : '') +
-      '<br>' + (S.mode === 'jump' ? 'Skok' : 'Trasa') + ': ' + route.cost + ' BP' + (S.waypoints.length ? ' · průchozí body: ' + S.waypoints.length : '') +
+      '<br>' + (S.mode === 'jump' ? 'Skok' : 'Trasa') + ': ' + totalCost + ' BP' + (totalCost !== route.cost ? ' (včetně natočení)' : '') + (S.waypoints.length ? ' · průchozí body: ' + S.waypoints.length : '') +
       ' · teplo +' + heatAdd + ' %' + (afford ? '' : ' · <span class="bad">mimo dosah</span>') +
       extra +
       '<br><span class="muted">Druhé klepnutí nebo tlačítko potvrdí.</span>';
@@ -100,7 +108,8 @@ export function updateHud(route) {
   }
   for (const id of ['tl', 'tc', 'tr']) $(id).disabled = S.shutdown;
   $('facing').disabled = S.shutdown || S.fallen || facingLocked();
-  document.querySelectorAll('[data-mode]').forEach(b => { b.disabled = !canAct() || !!S.lockedMode; });
+  const modeOpen = canAct() || (S.manualShut && !S.lockedMode && !S.fallen);
+  document.querySelectorAll('[data-mode]').forEach(b => { b.disabled = !modeOpen || !!S.lockedMode; });
   info.innerHTML = html;
   info.style.top = '';
   $('tools').style.top = '';
@@ -109,5 +118,16 @@ export function updateHud(route) {
     info.style.top = top;
     $('tools').style.top = top;
   }
+  const shut = $('shut');
+  const restart = $('restart');
+  const stay = $('stayoff');
+  shut.hidden = !canManualShutdown();
+  const water = H(S.pos.q, S.pos.r).t === 'water';
+  shut.title = 'příští tah −' + (water ? COOL_MANUAL_WATER : COOL_MANUAL) + ' % tepla, nahození ' + RESTART_BP + ' BP, nepřátelé +' + MANUAL_VULN + ' % na zásah';
+  shut.textContent = 'Odstavit';
+  restart.hidden = !(S.manualShut && S.shutdown && !S.fallen && S.turn > S.manualShutTurn);
+  restart.disabled = remaining() < RESTART_BP || S.busy;
+  restart.title = 'Nahození stojí ' + RESTART_BP + ' BP, přesnost tento tah navíc −' + RESTART_ACC + ' %';
+  stay.hidden = !(S.manualShut && S.shutdown);
   $('go').style.display = '';
 }

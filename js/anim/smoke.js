@@ -17,7 +17,7 @@ function spawnPuff() {
 }
 
 export function updateSmoke(dt, t) {
-  if (S.shutdown && !S.busy) {
+  if (S.shutdown && !S.manualShut && !S.busy) {
     rt.smokeTimer += dt;
     while (rt.smokeTimer > 0.11) { rt.smokeTimer -= 0.11; spawnPuff(); }
   }

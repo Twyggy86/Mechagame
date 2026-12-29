@@ -5,6 +5,10 @@ export const S = {
   kind: 'heavy', mode: 'walk',
   pos: { ...START }, facing: START_FACING, twist: 0,
   turn: 1, spent: 0, heat: 0, moved: null, shutdown: false, shutNext: false,
+  manualShut: false,       // voluntary reactor shutdown; forced overheat wins over this
+  manualShutTurn: 0,       // turn when the reactor was shut down; restart is offered from the next turn
+  restartPenalty: false,   // extra −10 % accuracy on the turn the reactor is restarted
+  endFacing: null,         // facing chosen for the end of the previewed route, or null
   waypoints: [],            // confirmed via "Přidat průchozí bod"
   preview: null,            // destination hex being previewed
   hover: null,
@@ -26,5 +30,9 @@ export const S = {
 export const facingLocked = () => S.lockedMode === 'run';
 export const standCost = () => Math.ceil(MODES[S.fallMode].mp / 2);
 export const canAct = () => !S.shutdown && !S.fallen;
+export function turnSteps(from, to) {
+  const d = Math.abs(to - from) % 6;
+  return Math.min(d, 6 - d);
+}
 export const budget = () => MODES[S.mode].mp;
 export const remaining = () => Math.max(0, budget() - S.spent);

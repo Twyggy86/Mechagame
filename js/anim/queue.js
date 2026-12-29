@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { MECH_SCALE, mechTempo, mechTime } from '../data/rules.js';
+import { MECH_SCALE, MODES, TURN_BP, mechTempo, mechTime } from '../data/rules.js';
+import { turnSteps } from '../core/state.js';
+import { addHeat } from '../rules/heat.js';
 import { DIR_NAMES, dirAngle, hexDist, hexToWorld, shortAngle } from '../core/hex.js';
 import { rt } from '../core/runtime.js';
 import { S, facingLocked, remaining, standCost } from '../core/state.js';
@@ -13,6 +15,20 @@ const WALK_SPEED = 3.3, RUN_SPEED = 5.4;
 
 export function queueTurn(to, dir, manual) {
   rt.anims.push({ type: 'turn', to, t: 0, dir, manual: !!manual });
+}
+
+export function applyPendingEndFacing() {
+  const want = rt.pendingEndFacing;
+  rt.pendingEndFacing = null;
+  if (want == null || want === S.facing || S.fallen || S.shutdown) return;
+  const steps = turnSteps(S.facing, want);
+  const cost = steps * TURN_BP;
+  if (cost > remaining()) return;
+  S.spent += cost;
+  addHeat(cost * MODES[S.lockedMode || 'walk'].heat);
+  if (S.heat >= 100) { S.shutdown = true; S.shutNext = true; S.manualShut = false; }
+  S.facing = want;
+  queueTurn(dirAngle(want), want, false);
 }
 
 export function finishMove() {
@@ -116,6 +132,10 @@ export function updateAnim(dt) {
   } else if (a.type === 'settle') {
     a.t += dt;
     rt.walkWeight = Math.max(0, rt.walkWeight - dt * 4);
-    if (a.t >= mechTime(a.dur)) { rt.anims.shift(); rt.walkWeight = 0; finishMove(); }
+    if (a.t >= mechTime(a.dur)) {
+      rt.anims.shift(); rt.walkWeight = 0; finishMove();
+      applyPendingEndFacing();
+      if (rt.anims.length) S.busy = true;
+    }
   }
 }
