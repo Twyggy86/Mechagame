@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { MECH } from '../data/mechs.js';
+import { MECH_SCALE } from '../data/rules.js';
 import { shortAngle } from '../core/hex.js';
 import { rt } from '../core/runtime.js';
 import { S } from '../core/state.js';
@@ -19,7 +20,7 @@ export function poseMech(t, dt) {
   m.root.rotation.z = roll;
   m.root.rotation.x = fp * 0.12;
   // pelvis local (0, py, 0) after roll z: x' = -py sin(roll). Shift root so it stays centred.
-  const py = m.pelvisY;
+  const py = m.pelvisY * MECH_SCALE;
   const shiftLocal = py * Math.sin(roll) * 0.8;
   const yaw = m.root.rotation.y;
   m.root.position.x += 0; // offsets applied via a child-free root shift below
@@ -29,7 +30,7 @@ export function poseMech(t, dt) {
   const bp = m.root.userData.basePos;
   if (!m.root.userData.shifted) bp.copy(m.root.position);
   else bp.copy(m.root.position).sub(fallOffset);
-  fallOffset.set(Math.cos(yaw) * shiftLocal, -fp * 0.15, -Math.sin(yaw) * shiftLocal);
+  fallOffset.set(Math.cos(yaw) * shiftLocal, -fp * 0.15 * MECH_SCALE, -Math.sin(yaw) * shiftLocal);
   m.root.position.copy(bp).add(fallOffset);
   m.root.userData.shifted = true;
 
@@ -42,7 +43,7 @@ export function poseMech(t, dt) {
   for (const s of [-1, 1]) m.arms[s].rotation.set(0, 0, 0);
 
   const spec = MECH[m.kind];
-  const stride = spec.stride;
+  const stride = spec.stride * MECH_SCALE;
   const cyc = stride * 2; // distance per full gait cycle
   const ph = (rt.gaitDist / cyc) * Math.PI * 2 + spec.gaitPhase;
   const controlled = !!(rt.footCtl[0] || rt.footCtl[1]);
@@ -82,7 +83,7 @@ export function poseMech(t, dt) {
     _v.set(L.hip.position.x, 0, L.A[1]);
     m.root.localToWorld(rest.copy(_v));
     const groundRest = groundAt(rest.x, rest.z);
-    rest.y = groundRest + L.ankleH;
+    rest.y = groundRest + L.ankleH * MECH_SCALE;
 
     let target = rest.clone();
     let pitch = 0, footYaw = 0;
@@ -92,8 +93,8 @@ export function poseMech(t, dt) {
       pitch = fc.pitch || 0;
       footYaw = shortAngle(fc.yaw - m.root.rotation.y);
     } else if (rt.jumpLift > 0) {
-      target.y += 0.35 * rt.jumpLift;
-      const back = new THREE.Vector3(0, 0, -0.25 * rt.jumpLift).applyQuaternion(m.root.quaternion);
+      target.y += 0.35 * MECH_SCALE * rt.jumpLift;
+      const back = new THREE.Vector3(0, 0, -0.25 * MECH_SCALE * rt.jumpLift).applyQuaternion(m.root.quaternion);
       target.add(back);
     } else if (w > 0.001) {
       const u = (((ph + (side > 0 ? Math.PI : 0)) / (Math.PI * 2)) % 1 + 1) % 1;
@@ -107,11 +108,11 @@ export function poseMech(t, dt) {
         const sm = q * q * (3 - 2 * q);
         dz = -amp + 2 * amp * sm;
         const s2 = Math.sin(Math.PI * q);
-        lift = spec.stepLift * s2 * s2;
+        lift = spec.stepLift * MECH_SCALE * s2 * s2;
         pitch = -0.18 * Math.sin(2 * Math.PI * q) * s2 * s2;
       }
       const gait = rest.clone().addScaledVector(fwd, dz);
-      gait.y = groundAt(gait.x, gait.z) + L.ankleH + lift;
+      gait.y = groundAt(gait.x, gait.z) + L.ankleH * MECH_SCALE + lift;
       target = rest.clone().lerp(gait, w);
       pitch *= w;
     }

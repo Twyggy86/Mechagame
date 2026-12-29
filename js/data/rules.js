@@ -38,3 +38,6 @@ export const ACC_RUN_JUMP = '−30 %';
 export const ACC_NONE = '0 %';
 
 export const DEFENSE_HEXES_PER_BONUS = 2;
+
+// Visual size of both mechs relative to the terrain. 1 = original prototype size.
+export const MECH_SCALE = 0.5;

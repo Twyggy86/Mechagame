@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { MECH_SCALE } from '../data/rules.js';
 import { worldToHex } from '../core/hex.js';
 import { rt } from '../core/runtime.js';
 import { H } from '../core/world.js';
@@ -24,7 +25,7 @@ export function placeCamera() {
 }
 
 export function centerOnMech() {
-  rt.cam.target.set(rt.mech.root.position.x, rt.mech.root.position.y + 1.5, rt.mech.root.position.z);
+  rt.cam.target.set(rt.mech.root.position.x, rt.mech.root.position.y + 1.5 * MECH_SCALE, rt.mech.root.position.z);
 }
 
 export function screenToGround(cx, cy, planeY = 0) {

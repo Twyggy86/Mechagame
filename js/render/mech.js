@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { MECH } from '../data/mechs.js';
+import { MECH_SCALE } from '../data/rules.js';
 import { dirAngle, hexToWorld } from '../core/hex.js';
 import { rt } from '../core/runtime.js';
 import { S } from '../core/state.js';
@@ -29,6 +30,7 @@ export function spawnMech(kind) {
   if (rt.mech) rt.scene.remove(rt.mech.root);
   rt.mech = kind === 'heavy' ? buildHeavy(false) : buildLight(false);
   rt.mech.kind = kind;
+  rt.mech.root.scale.setScalar(MECH_SCALE);
   rt.scene.add(rt.mech.root);
   rt.mech.pelvis.add(rt.thrusters);
   rt.thrusters.position.set(0, -0.35, -0.2);
