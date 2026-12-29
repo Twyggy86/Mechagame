@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { MECH_SCALE } from '../data/rules.js';
 import { DIR_NAMES, dirAngle, hexDist, hexToWorld, shortAngle } from '../core/hex.js';
 import { rt } from '../core/runtime.js';
 import { S, facingLocked, remaining, standCost } from '../core/state.js';
@@ -76,7 +77,7 @@ export function updateAnim(dt) {
     a.t += dt / a.dur;
     const u = Math.min(1, a.t);
     const x = pa.x + (pb.x - pa.x) * u, z = pa.z + (pb.z - pa.z) * u;
-    const apex = 2.4 + hexDist(a.a, a.b) * 0.7;
+    const apex = (2.4 + hexDist(a.a, a.b) * 0.7) * MECH_SCALE;
     const y = topY(a.a) + (topY(a.b) - topY(a.a)) * u + Math.sin(Math.PI * u) * apex;
     rt.mech.root.position.set(x, y, z);
     rt.jumpLift = Math.sin(Math.PI * u);

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { MECH_SCALE } from '../data/rules.js';
 import { dirAngle, shortAngle } from '../core/hex.js';
 import { rt } from '../core/runtime.js';
 import { S } from '../core/state.js';
@@ -11,7 +12,7 @@ const RECOVER_T = 1.15;
 export const SLIP_DUR = SLIDE_T + HOLD_T + RECOVER_T;
 
 function footY(idx, x, z) {
-  return groundAt(x, z) + rt.mech.legs[idx].ankleH;
+  return groundAt(x, z) + rt.mech.legs[idx].ankleH * MECH_SCALE;
 }
 
 function placeOnGround(pos, idx) {
@@ -24,28 +25,29 @@ function placeOnGround(pos, idx) {
 function dropForFeet() {
   const m = rt.mech;
   m.root.updateMatrixWorld(true);
-  let drop = m.kind === 'light' ? 0.26 : 0.22;
-  const restHipY = m.root.position.y + m.pelvisY;
+  let drop = (m.kind === 'light' ? 0.26 : 0.22) * MECH_SCALE;
+  const restHipY = m.root.position.y + m.pelvisY * MECH_SCALE;
   for (let i = 0; i < 2; i++) {
     const L = m.legs[i];
     const hip = new THREE.Vector3();
     L.hip.getWorldPosition(hip);
     const foot = rt.footCtl[i].pos;
     const horiz = Math.hypot(foot.x - hip.x, foot.z - hip.z);
-    const maxD = (L.L1 + L.L2) * 0.96;
+    const maxD = (L.L1 + L.L2) * MECH_SCALE * 0.96;
     const vert = restHipY - foot.y;
-    if (horiz >= maxD - 0.02) {
-      drop = Math.max(drop, vert - 0.08);
+    if (horiz >= maxD - 0.02 * MECH_SCALE) {
+      drop = Math.max(drop, vert - 0.08 * MECH_SCALE);
       continue;
     }
     const dist = Math.hypot(horiz, vert);
     if (dist > maxD) {
-      const needVert = Math.sqrt(Math.max(0.04, maxD * maxD - horiz * horiz));
-      drop = Math.max(drop, vert - needVert + 0.05);
+      const needVert = Math.sqrt(Math.max(0.04 * MECH_SCALE, maxD * maxD - horiz * horiz));
+      drop = Math.max(drop, vert - needVert + 0.05 * MECH_SCALE);
     }
   }
-  const maxDrop = m.kind === 'light' ? 0.9 : 0.75;
-  return Math.min(maxDrop, Math.max(0, drop));
+  const maxDrop = (m.kind === 'light' ? 0.9 : 0.75) * MECH_SCALE;
+  // pelvis.position is in the unscaled local frame; root scale turns this back into the world drop.
+  return Math.min(maxDrop, Math.max(0, drop)) / MECH_SCALE;
 }
 
 function planSlip(a) {
@@ -58,7 +60,7 @@ function planSlip(a) {
   a.rearPos = rt.footCtl[a.rearLeg].pos.clone();
   const fwd = new THREE.Vector3(Math.sin(a.yaw0), 0, Math.cos(a.yaw0));
   a.fwd = fwd;
-  const dist = rt.mech.kind === 'light' ? 1.35 : 1.15;
+  const dist = (rt.mech.kind === 'light' ? 1.35 : 1.15) * MECH_SCALE;
   a.slideEnd = a.slideStart.clone().addScaledVector(fwd, dist);
   placeOnGround(a.slideEnd, a.slideLeg);
   a.dur = SLIP_DUR;
@@ -88,7 +90,7 @@ function stepFoot(from, to, q, idx, yaw) {
   const sq = smooth(q);
   const pos = from.clone().lerp(to, sq);
   const lift = Math.sin(Math.PI * q);
-  pos.y = from.y + (to.y - from.y) * sq + 0.22 * lift * lift;
+  pos.y = from.y + (to.y - from.y) * sq + 0.22 * MECH_SCALE * lift * lift;
   setFoot(idx, pos, yaw, -0.1 * Math.sin(Math.PI * q));
 }
 

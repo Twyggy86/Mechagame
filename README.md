@@ -27,7 +27,7 @@ index.html                      stránka, HUD a import mapa pro Three.js
 .nojekyll                       GitHub Pages servíruje soubory beze změny
 css/style.css                   vzhled HUD a rozložení pro mobil i desktop
 js/main.js                      smyčka, start scény a testovací API na window
-js/data/rules.js                laditelná čísla: BP, teplo, chlazení, rizika, přesnost
+js/data/rules.js                laditelná čísla: BP, teplo, chlazení, rizika, přesnost, měřítko mecha
 js/data/mechs.js                parametry těžkého a lehkého mecha
 js/data/maps/test.js            terén, výšky, testovací hexy a startovní pozice
 js/core/hex.js                  hexová matematika a směry

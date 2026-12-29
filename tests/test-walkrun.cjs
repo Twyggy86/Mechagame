@@ -120,7 +120,7 @@ fs.mkdirSync(OUT, { recursive: true });
       s = await S();
       if (s.animType === 'turn') {
         sawTurn = true;
-        if (s.feet.some(f => f.p[1] > 0.42)) lifted = true;
+        if (s.feet.some(f => f.p[1] > 0.21)) lifted = true;
         if (i === 4) { await shot('preslapovani'); }
       }
       if (s.feet.some(f => f.p.some(v => !Number.isFinite(v))) || s.root.some(v => !Number.isFinite(v))) nan = true;
@@ -150,7 +150,7 @@ fs.mkdirSync(OUT, { recursive: true });
     assert.equal(s.facing, t180);
     assert.equal(s.lockedMode, null);
     const feetY = s.feet.map(f => +f.p[1].toFixed(2));
-    assert(feetY.every(y => Math.abs(y - 0.36) < 0.03 || Math.abs(y - 0.32) < 0.03), 'feet replanted ' + feetY);
+    assert(feetY.every(y => Math.abs(y - 0.18) < 0.03 || Math.abs(y - 0.16) < 0.03), 'feet replanted ' + feetY);
     log('TURN IN PLACE ok', JSON.stringify({ facing: s.facing, want: t180, maxLift: +maxLift.toFixed(2), feetY, lock: s.lockedMode }));
 
     // slip test hex
@@ -177,11 +177,11 @@ fs.mkdirSync(OUT, { recursive: true });
     assert(s.facing === 1 || s.facing === 5, 'facing shifted by one from 0, got ' + s.facing);
     assert.equal(s.fallen, false);
     assert(sawSlide && sawHold && sawRecover, 'slip phases ' + JSON.stringify({ sawSlide, sawHold, sawRecover }));
-    assert(split > 2.05, 'feet split along the body ' + split);
-    assert(holdFootY.every(y => y < 0.5), 'sliding feet stay on the ground ' + holdFootY);
+    assert(split > 1.02, 'feet split along the body ' + split);
+    assert(holdFootY.every(y => y < 0.28), 'sliding feet stay on the ground ' + holdFootY);
     assert(!slipNan, 'no NaN during slip');
     const slipFeetY = s.feet.map(f => +f.p[1].toFixed(2));
-    assert(slipFeetY.every(y => Math.abs(y - 0.36) < 0.04 || Math.abs(y - 0.32) < 0.04), 'feet planted after slip ' + slipFeetY);
+    assert(slipFeetY.every(y => Math.abs(y - 0.18) < 0.04 || Math.abs(y - 0.16) < 0.04), 'feet planted after slip ' + slipFeetY);
     assert.equal(s.slipPhase, null);
     await click(page, '#camC'); await shot('uklouznuti');
     log('SLIP test ok', JSON.stringify({ facing: s.facing, rem: s.remaining, split: +split.toFixed(2), feetY: slipFeetY, log: s.log }));

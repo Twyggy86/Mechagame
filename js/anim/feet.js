@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { MECH_SCALE } from '../data/rules.js';
 import { shortAngle } from '../core/hex.js';
 import { rt } from '../core/runtime.js';
 import { groundAt } from '../core/world.js';
@@ -7,11 +8,11 @@ export const smooth = u => u * u * (3 - 2 * u);
 
 export function restFootWorld(idx, yaw, out = new THREE.Vector3()) {
   const L = rt.mech.legs[idx];
-  const lx = L.hip.position.x, lz = L.A[1];
+  const lx = L.hip.position.x * MECH_SCALE, lz = L.A[1] * MECH_SCALE;
   const c = Math.cos(yaw), s = Math.sin(yaw);
   // three.js rotation.y: x' = x cos + z sin, z' = -x sin + z cos
   out.set(rt.mech.root.position.x + lx * c + lz * s, 0, rt.mech.root.position.z - lx * s + lz * c);
-  out.y = groundAt(out.x, out.z) + L.ankleH;
+  out.y = groundAt(out.x, out.z) + L.ankleH * MECH_SCALE;
   return out;
 }
 
@@ -59,7 +60,7 @@ export function updateShuffle(a, u) {
       const sq = smooth(q);
       f.pos.copy(st.start).lerp(st.land, sq);
       const lift = Math.sin(Math.PI * q);
-      f.pos.y = st.start.y + (st.land.y - st.start.y) * sq + 0.26 * lift * lift;
+      f.pos.y = st.start.y + (st.land.y - st.start.y) * sq + 0.26 * MECH_SCALE * lift * lift;
       f.yaw = st.startYaw + shortAngle(st.landYaw - st.startYaw) * sq;
       f.pitch = -0.12 * Math.sin(Math.PI * q);
     }
