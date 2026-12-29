@@ -47,6 +47,34 @@ export function updateGlass() {
   });
 }
 
+export function spawnSparks(n) {
+  for (let i = 0; i < n; i++) {
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.95, depthWrite: false });
+    const mesh = new THREE.Mesh(rt.puffGeo, mat);
+    const side = SlegSide();
+    mesh.position.set(
+      rt.mech.root.position.x + side * 0.35 * MECH_SCALE,
+      rt.mech.root.position.y + 0.7 * MECH_SCALE,
+      rt.mech.root.position.z,
+    );
+    mesh.scale.setScalar(0.06 * MECH_SCALE);
+    rt.smokeGroup.add(mesh);
+    rt.dust.push({ mesh, age: 0, life: 0.28 + Math.random() * 0.2, vx: (Math.random() - 0.5) * 1.4, vz: (Math.random() - 0.5) * 1.4 });
+  }
+  if (Math.random() < 0.35) {
+    const mat = new THREE.MeshStandardMaterial({ color: 0x9aa0a6, transparent: true, opacity: 0.28, depthWrite: false });
+    const mesh = new THREE.Mesh(rt.puffGeo, mat);
+    mesh.position.set(rt.mech.root.position.x, rt.mech.root.position.y + 0.9 * MECH_SCALE, rt.mech.root.position.z);
+    mesh.scale.setScalar(0.08 * MECH_SCALE);
+    rt.smokeGroup.add(mesh);
+    rt.dust.push({ mesh, age: 0, life: 0.7, vx: 0.1, vz: 0.05 });
+  }
+}
+
+function SlegSide() {
+  return S.legDmg[0] >= 80 ? -1 : 1;
+}
+
 export function spawnDust(n) {
   for (let i = 0; i < n; i++) {
     const mat = new THREE.MeshStandardMaterial({ color: 0xb9a98c, transparent: true, opacity: 0.6, flatShading: true, roughness: 1, depthWrite: false });

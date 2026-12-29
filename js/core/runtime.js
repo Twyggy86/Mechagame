@@ -57,4 +57,6 @@ export const rt = {
   landLeg: 0,
   turnLean: 0,
   slipBlend: 0,
+  idleAmp: 1,
+  restartJolt: 0,
 };

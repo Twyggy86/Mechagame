@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { MECH } from '../data/mechs.js';
-import { BOB, LIMP_THRESHOLD, MECH_SCALE } from '../data/rules.js';
-import { spawnDust } from './smoke.js';
+import { BOB, FALL_LIFT, IDLE_FADE, LIMP_STRIDE, LIMP_THRESHOLD, MECH_SCALE } from '../data/rules.js';
+import { spawnDust, spawnSparks } from './smoke.js';
 import { shortAngle } from '../core/hex.js';
 import { rt } from '../core/runtime.js';
 import { S } from '../core/state.js';
@@ -31,7 +31,7 @@ export function poseMech(t, dt) {
   const bp = m.root.userData.basePos;
   if (!m.root.userData.shifted) bp.copy(m.root.position);
   else bp.copy(m.root.position).sub(fallOffset);
-  fallOffset.set(Math.cos(yaw) * shiftLocal, -fp * 0.15 * MECH_SCALE, -Math.sin(yaw) * shiftLocal);
+  fallOffset.set(Math.cos(yaw) * shiftLocal, fp * FALL_LIFT * MECH_SCALE, -Math.sin(yaw) * shiftLocal);
   m.root.position.copy(bp).add(fallOffset);
   m.root.userData.shifted = true;
 
@@ -49,33 +49,40 @@ export function poseMech(t, dt) {
   const cyc = stride * 2; // distance per full gait cycle
   const ph = (rt.gaitDist / cyc) * Math.PI * 2 + spec.gaitPhase;
   const controlled = !!(rt.footCtl[0] || rt.footCtl[1]);
-  const w = controlled ? 0 : rt.walkWeight;
+  const w = (controlled && !rt.slipPhase) ? 0 : rt.walkWeight;
   const running = rt.gaitRun;
   const backing = rt.gaitBack;
   const limpIdx = m.legs.findIndex(L => S.legDmg[L.side < 0 ? 0 : 1] >= LIMP_THRESHOLD && S.legDmg[L.side < 0 ? 0 : 1] < 100);
-  const b = Math.sin(t * 1.6);
-  // Two bobs per cycle. Lowest just after contact, highest at mid-stance.
-  const half = ((ph / Math.PI) % 1 + 1) % 1;
-  let drop;
-  if (half < 0.18) drop = 1 - half / 0.18 * 0.15;          // quick impact
-  else if (half < 0.32) drop = 0.85 + (half - 0.18) * 0.4; // slight overshoot
-  else drop = Math.max(0, 0.9 - (half - 0.32) / 0.68);     // slower recovery, high at mid-stance
-  const amp = (running ? bob.runAmp : backing ? bob.backAmp : bob.amp) * (limpIdx >= 0 ? 0.85 : 1);
+  const still = S.shutdown || S.fallen || rt.fallPose > 0.15;
+  if (rt.idleAmp == null) rt.idleAmp = 1;
+  rt.idleAmp += ((still ? 0 : 1) - rt.idleAmp) * Math.min(1, dt / IDLE_FADE);
+  if (rt.restartJolt > 0) rt.restartJolt = Math.max(0, rt.restartJolt - dt);
+  const b = Math.sin(t * 1.6) * rt.idleAmp;
+  // Continuous bob: two dips per cycle, soft overshoot, C1 across the cycle.
+  const wave = 0.5 + 0.5 * Math.cos(2 * ph);
+  const overshoot = 0.12 * Math.max(0, Math.cos(2 * ph + 0.7));
+  const drop = wave + overshoot;
+  const amp = (running ? bob.runAmp : backing ? bob.backAmp : bob.amp) * (limpIdx >= 0 ? 1.15 : 1);
   const contact = Math.floor(ph / Math.PI);
   if (w > 0.6 && contact !== rt.lastContact) {
     rt.lastContact = contact;
     rt.landLeg = contact % 2;
     if (bob.shake) rt.camShake = bob.shake * MECH_SCALE;
     if (m.kind === 'heavy' || limpIdx >= 0) spawnDust(limpIdx >= 0 ? 3 : 2);
+    if (limpIdx >= 0) spawnSparks(rt.landLeg === limpIdx ? 5 : 2);
   }
-  m.pelvis.position.y += b * 0.03 * (1 - w) - drop * amp * w - (running ? bob.crouch * w : 0);
-  const support = Math.sin(ph) >= 0 ? 1 : -1;
-  m.pelvis.position.x = support * 0.05 * w;
-  m.pelvis.rotation.z += support * bob.roll * w;
+  const slipFade = rt.slipPhase ? Math.max(0, 1 - (rt.slipBlend || 0)) : 1;
+  m.pelvis.position.y += b * 0.03 * (1 - w) - drop * amp * w * slipFade - (running ? bob.crouch * w : 0);
+  if (rt.restartJolt > 0) m.pelvis.position.y += Math.sin(rt.restartJolt * 18) * 0.04 * MECH_SCALE;
+  if (S.shutdown) m.pelvis.position.y -= 0.06 * (1 - rt.idleAmp);
+  const support = Math.sin(ph);
+  m.pelvis.position.x = support * 0.05 * w * slipFade;
+  m.pelvis.rotation.z += support * bob.roll * w * slipFade;
   if (limpIdx >= 0 && w > 0.2) {
     const healthySide = m.legs[1 - limpIdx].side;
-    m.pelvis.rotation.z += healthySide * 0.08;
-    if (rt.landLeg === limpIdx) m.pelvis.position.y -= 0.05 * w;
+    m.pelvis.rotation.z += healthySide * 0.16;
+    m.torso.rotation.z += healthySide * 0.10;
+    if (rt.landLeg === limpIdx) m.pelvis.position.y -= 0.09 * w;
   }
   m.torso.rotation.z += (rt.turnLean || 0);
   // Arms lag the torso; missile pods stay rigid on the torso.
@@ -88,6 +95,12 @@ export function poseMech(t, dt) {
   if (controlled && rt.shuffleActive) m.pelvis.position.y -= 0.04 + Math.abs(Math.sin(t * 7)) * bob.turnAmp;
   if (rt.slipDrop > 0) m.pelvis.position.y -= rt.slipDrop;
   if (rt.slipPitch) m.torso.rotation.x += rt.slipPitch;
+  if (rt.slipPhase && (rt.slipBlend || 0) < 1) {
+    const keep = 1 - (rt.slipBlend || 0);
+    m.pelvis.position.y += (rt.slipHoldBob || 0) * keep;
+    m.torso.rotation.x += (rt.slipHoldPitch || 0) * keep;
+    m.torso.rotation.z += (rt.slipHoldRoll || 0) * keep;
+  }
   m.pelvis.rotation.z += rt.sway.roll;
   m.torso.rotation.z += rt.sway.roll * 0.8;
   m.torso.rotation.x += rt.sway.pitch;
@@ -98,7 +111,7 @@ export function poseMech(t, dt) {
     m.pelvis.position.y -= e * spec.crouchDrop;
     m.pelvis.position.z -= e * 0.12;
     m.torso.rotation.x += e * 0.52;
-    for (const sd of [-1, 1]) m.arms[sd].rotation.x += e * 0.25;
+    for (const sd of [-1, 1]) m.arms[sd].rotation.x += e * 0.25 + (S.shutdown ? 0.35 * (1 - rt.idleAmp) : 0);
   }
   if (fp > 0.001) {
     // lying: arms relaxed
@@ -130,6 +143,8 @@ export function poseMech(t, dt) {
       const u = (((ph + (side > 0 ? Math.PI : 0)) / (Math.PI * 2)) % 1 + 1) % 1;
       let amp = stride / 2;
       if (rt.arcSide) amp *= (side === rt.arcSide ? 0.72 : 1.22);
+      if (backing) amp *= 0.62;
+      if (limpIdx >= 0) amp *= idx === limpIdx ? 0.12 : LIMP_STRIDE;
       const fwd = rt.gaitAxis;
       let dz, lift = 0;
       if (u < 0.5) {
@@ -141,7 +156,8 @@ export function poseMech(t, dt) {
         const s2 = Math.sin(Math.PI * q);
         lift = spec.stepLift * MECH_SCALE * s2 * s2;
         pitch = -0.18 * Math.sin(2 * Math.PI * q) * s2 * s2;
-        if (limpIdx === idx) { lift = 0; pitch = 0; }
+        if (limpIdx === idx) { lift = 0.01 * MECH_SCALE; pitch = 0; }
+        else if (backing) lift *= 0.45;
       }
       const gait = rest.clone().addScaledVector(fwd, dz);
       gait.y = groundAt(gait.x, gait.z) + L.ankleH * MECH_SCALE + lift;

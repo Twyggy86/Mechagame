@@ -26,6 +26,8 @@ export const S = {
   damage: 0,             // placeholder fall damage counter
   needStand: false,      // fell last turn, must stand up first
   legDmg: [0, 0],        // left, right leg damage 0-100
+  facePreview: null,     // facing arrow waiting for a second click
+  restartedTurn: false,  // jump blocked on the turn the reactor was restarted
 };
 
 export function limping() {

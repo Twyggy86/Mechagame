@@ -64,6 +64,11 @@ export function bindInput() {
   document.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => {
     if (S.busy || (!canAct() && !(S.manualShut && !S.fallen))) return;
     if (S.lockedMode) { S.log = 'Režim je zamčen do konce tahu (' + MODES[S.lockedMode].name.toLowerCase() + '). Změnit ho lze až v novém tahu.'; rt.refreshOverlays(); return; }
+    if (S.restartedTurn && b.dataset.mode === 'jump') {
+      S.log = 'Po nahození reaktoru nelze tento tah skákat.';
+      rt.refreshOverlays();
+      return;
+    }
     if (S.legDmg.some(d => d >= LIMP_THRESHOLD && d < 100) && b.dataset.mode !== 'walk') {
       S.log = 'Při kulhání nelze běžet ani skákat. Zůstává jen chůze.';
       rt.refreshOverlays();

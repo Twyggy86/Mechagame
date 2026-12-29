@@ -44,7 +44,8 @@ const label = mobile ? 'mobile' : 'desktop';
     assert.equal(s.shutdown, false);
     assert.equal(s.manualShut, false);
     assert.equal(s.spent, 2, 'restart costs 2 BP');
-    assert.equal(s.lockedMode, 'walk');
+    assert.equal(s.lockedMode, null, 'restart does not lock the mode');
+    assert.equal(s.buttons.jump, true, 'jump disabled after restart');
     assert.equal(s.hud.acc, '−10 %');
     log('MANUAL shutdown ok', JSON.stringify({ heat: s.heat, spent: s.spent, acc: s.hud.acc }));
 

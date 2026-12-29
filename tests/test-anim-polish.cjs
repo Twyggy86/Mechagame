@@ -30,7 +30,7 @@ const label = mobile ? 'mobile' : 'desktop';
     const seen = [];
     await page.evaluate(() => { const P = window.__proto; P.S.preview = P.H(-2, 3); document.getElementById('go').disabled = false; document.getElementById('go').click(); });
     let arc = false;
-    for (let i = 0; i < 200; i++) {
+    for (let i = 0; i < 500; i++) {
       s = await S();
       const key = s.pos.q + ',' + s.pos.r;
       if (!seen.length || seen[seen.length - 1] !== key) seen.push(key);
