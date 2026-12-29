@@ -9,7 +9,7 @@ import { stepCost } from './rules/movement.js';
 import { updateAnim } from './anim/queue.js';
 import { poseMech } from './anim/pose.js';
 import { updateTwist } from './anim/twist.js';
-import { updateDust, updateGlass, updateSmoke } from './anim/smoke.js';
+import { updateDust, updateGlass, updateSmoke, updateSparks } from './anim/smoke.js';
 import { centerOnMech, placeCamera, resize } from './render/camera.js';
 import { updateReachPulse } from './render/overlays.js';
 import { addTestHexMarkers } from './render/labels.js';
@@ -58,6 +58,7 @@ function animate() {
   poseMech(t, dt);
   updateSmoke(dt, t);
   updateDust(dt);
+  updateSparks(dt);
   updateGlass();
   updateReachPulse(t);
   placeCamera();
@@ -95,6 +96,9 @@ window.__proto = {
       manualShut: S.manualShut, restartPenalty: S.restartPenalty, endFacing: S.endFacing,
       legDmg: [...S.legDmg], limping: S.legDmg.some(d => d >= 80 && d < 100), budget: remaining() + S.spent,
       pelvisY: rt.mech.pelvis.position.y, arc: !!rt.arcActive,
+      torsoRoll: rt.mech.torso.rotation.z, limpPhase: rt.limpPhase, limpDrag: !!rt.limpDrag,
+      sparks: rt.sparks.length, wisps: rt.wisps.length,
+      knee: (() => { const i = rt.mech.legs.findIndex(L => S.legDmg[L.side < 0 ? 0 : 1] >= 80 && S.legDmg[L.side < 0 ? 0 : 1] < 100); if (i < 0) return null; const p = new THREE.Vector3(); rt.mech.legs[i].knee.getWorldPosition(p); return p.toArray(); })(),
       outlineCount: rt.reachOutline ? rt.reachOutline.children.length : 0,
       stripeCount: [...rt.hexViews.values()].filter(v => v.stripes && v.stripes.visible).length,
       feet: rt.mech.legs.map((L, i) => { const p = new THREE.Vector3(); L.ankle.getWorldPosition(p); return { p: p.toArray(), ctl: rt.footCtl[i] ? rt.footCtl[i].pos.toArray() : null }; }),

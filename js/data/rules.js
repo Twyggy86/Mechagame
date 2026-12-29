@@ -48,7 +48,12 @@ export const SLIP_BLEND = 0.28;    // seconds to blend the current pose into the
 export const SLIP_RUN_SLIDE = 0.55; // forward slide after a running slip, before MECH_SCALE
 export const BACK_SPEED = 0.60;    // backward walk speed relative to forward walk
 export const STRAFE_SPEED = 0.70;  // strafe speed relative to forward walk
-export const LIMP_STRIDE = 2.0;    // healthy-leg stride multiplier while limping
+export const LIMP_ROLL_DEG = 10;   // torso roll toward the damaged leg during the healthy step
+export const LIMP_PHASE_A = 0.36;  // fraction of the limp cycle spent on the healthy step
+export const LIMP_SHUFFLE = 1.4;   // turn-in-place duration multiplier while limping
+export const SPARK_CAP = 28;       // max live knee sparks
+export const WISP_CAP = 8;         // max live knee smoke wisps
+export const SPARK_SIZE = 0.42;    // spark size before MECH_SCALE
 export const IDLE_FADE = 1.0;      // seconds to fade idle motion out or in
 export const FALL_LIFT = 0.72;     // raise the fallen body so it rests on the hex, before MECH_SCALE
 

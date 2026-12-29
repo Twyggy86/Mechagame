@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { MECH } from '../data/mechs.js';
-import { BOB, FALL_LIFT, IDLE_FADE, LIMP_STRIDE, LIMP_THRESHOLD, MECH_SCALE } from '../data/rules.js';
-import { spawnDust, spawnSparks } from './smoke.js';
+import { BOB, FALL_LIFT, IDLE_FADE, LIMP_PHASE_A, LIMP_ROLL_DEG, LIMP_THRESHOLD, MECH_SCALE } from '../data/rules.js';
+import { spawnDust } from './smoke.js';
+import { restFootWorld } from './feet.js';
 import { shortAngle } from '../core/hex.js';
 import { rt } from '../core/runtime.js';
 import { S } from '../core/state.js';
@@ -62,15 +63,17 @@ export function poseMech(t, dt) {
   const wave = 0.5 + 0.5 * Math.cos(2 * ph);
   const overshoot = 0.12 * Math.max(0, Math.cos(2 * ph + 0.7));
   const drop = wave + overshoot;
-  const amp = (running ? bob.runAmp : backing ? bob.backAmp : bob.amp) * (limpIdx >= 0 ? 1.15 : 1);
+  const amp = (running ? bob.runAmp : backing ? bob.backAmp : bob.amp);
   const contact = Math.floor(ph / Math.PI);
-  if (w > 0.6 && contact !== rt.lastContact) {
+  if (limpIdx < 0 && w > 0.6 && contact !== rt.lastContact) {
     rt.lastContact = contact;
     rt.landLeg = contact % 2;
     if (bob.shake) rt.camShake = bob.shake * MECH_SCALE;
-    if (m.kind === 'heavy' || limpIdx >= 0) spawnDust(limpIdx >= 0 ? 3 : 2);
-    if (limpIdx >= 0) spawnSparks(rt.landLeg === limpIdx ? 5 : 2);
+    if (m.kind === 'heavy') spawnDust(2);
   }
+  if (limpIdx < 0) { rt.limpPhase = null; rt.limpDrag = false; rt.limpPlant = [null, null]; }
+  else if (w > 0.05 && !controlled) updateLimpCycle(limpIdx, stride, w, bob, dt);
+  else if (!rt.shuffleActive) { rt.limpDrag = false; }
   const slipFade = rt.slipPhase ? Math.max(0, 1 - (rt.slipBlend || 0)) : 1;
   m.pelvis.position.y += b * 0.03 * (1 - w) - drop * amp * w * slipFade - (running ? bob.crouch * w : 0);
   if (rt.restartJolt > 0) m.pelvis.position.y += Math.sin(rt.restartJolt * 18) * 0.04 * MECH_SCALE;
@@ -78,11 +81,16 @@ export function poseMech(t, dt) {
   const support = Math.sin(ph);
   m.pelvis.position.x = support * 0.05 * w * slipFade;
   m.pelvis.rotation.z += support * bob.roll * w * slipFade;
-  if (limpIdx >= 0 && w > 0.2) {
-    const healthySide = m.legs[1 - limpIdx].side;
-    m.pelvis.rotation.z += healthySide * 0.16;
-    m.torso.rotation.z += healthySide * 0.10;
-    if (rt.landLeg === limpIdx) m.pelvis.position.y -= 0.09 * w;
+  if (limpIdx >= 0 && (w > 0.05 || rt.shuffleActive)) {
+    const damagedSide = m.legs[limpIdx].side;
+    const roll = -(damagedSide) * (LIMP_ROLL_DEG * Math.PI / 180) * limpRollEnvelope();
+    m.pelvis.rotation.z += roll * 0.45;
+    m.torso.rotation.z += roll;
+    if (rt.limpImpact > 0) {
+      rt.limpImpact = Math.max(0, rt.limpImpact - dt * 4.5);
+      const hit = rt.limpImpact;
+      m.pelvis.position.y -= (0.10 * hit + 0.03 * Math.sin(hit * Math.PI)) * MECH_SCALE;
+    }
   }
   m.torso.rotation.z += (rt.turnLean || 0);
   // Arms lag the torso; missile pods stay rigid on the torso.
@@ -139,12 +147,15 @@ export function poseMech(t, dt) {
       target.y += 0.35 * MECH_SCALE * rt.jumpLift;
       const back = new THREE.Vector3(0, 0, -0.25 * MECH_SCALE * rt.jumpLift).applyQuaternion(m.root.quaternion);
       target.add(back);
+    } else if (limpIdx >= 0 && w > 0.001) {
+      target = limpFootTarget(idx, limpIdx, rest, stride, spec, w);
+      pitch = idx === limpIdx ? 0 : target.pitch || 0;
+      target = target.pos;
     } else if (w > 0.001) {
       const u = (((ph + (side > 0 ? Math.PI : 0)) / (Math.PI * 2)) % 1 + 1) % 1;
       let amp = stride / 2;
       if (rt.arcSide) amp *= (side === rt.arcSide ? 0.72 : 1.22);
       if (backing) amp *= 0.62;
-      if (limpIdx >= 0) amp *= idx === limpIdx ? 0.12 : LIMP_STRIDE;
       const fwd = rt.gaitAxis;
       let dz, lift = 0;
       if (u < 0.5) {
@@ -156,8 +167,7 @@ export function poseMech(t, dt) {
         const s2 = Math.sin(Math.PI * q);
         lift = spec.stepLift * MECH_SCALE * s2 * s2;
         pitch = -0.18 * Math.sin(2 * Math.PI * q) * s2 * s2;
-        if (limpIdx === idx) { lift = 0.01 * MECH_SCALE; pitch = 0; }
-        else if (backing) lift *= 0.45;
+        if (backing) lift *= 0.45;
       }
       const gait = rest.clone().addScaledVector(fwd, dz);
       gait.y = groundAt(gait.x, gait.z) + L.ankleH * MECH_SCALE + lift;
@@ -166,4 +176,99 @@ export function poseMech(t, dt) {
     }
     poseLegWorld(L, target, pitch, footYaw);
   });
+}
+
+function limpRollEnvelope() {
+  const u = rt.limpCycleU || 0;
+  if (rt.shuffleActive) return 0.55 + 0.45 * Math.abs(Math.sin(u * Math.PI));
+  if (rt.limpPhase === 'A') return smooth(Math.min(1, u / Math.max(0.05, LIMP_PHASE_A)));
+  if (rt.limpPhase === 'B') {
+    const p = (u - LIMP_PHASE_A) / Math.max(0.05, 1 - LIMP_PHASE_A);
+    return 1 - smooth(Math.min(1, Math.max(0, p)));
+  }
+  return 0;
+}
+
+function plantFoot(idx) {
+  const p = new THREE.Vector3();
+  rt.mech.legs[idx].ankle.getWorldPosition(p);
+  p.y = groundAt(p.x, p.z) + rt.mech.legs[idx].ankleH * MECH_SCALE;
+  rt.limpPlant[idx] = p;
+  return p;
+}
+
+function updateLimpCycle(limpIdx, stride, w, bob, dt) {
+  const cycle = Math.max(0.2, stride);
+  const u = ((rt.gaitDist / cycle) % 1 + 1) % 1;
+  rt.limpCycleU = u;
+  const phase = u < LIMP_PHASE_A ? 'A' : 'B';
+  const healthy = 1 - limpIdx;
+  if (!rt.limpPlant[0] || !rt.limpPlant[1]) {
+    plantFoot(0); plantFoot(1);
+    rt.limpPhase = phase;
+  }
+  if (rt.limpPhase !== phase) {
+    if (phase === 'B') {
+      plantFoot(healthy);
+      const d = new THREE.Vector3();
+      rt.mech.legs[limpIdx].ankle.getWorldPosition(d);
+      rt.limpDragFrom = d;
+      rt.limpImpact = 1;
+      rt.landLeg = healthy;
+      if (bob.shake) rt.camShake = bob.shake * MECH_SCALE * 1.35;
+      spawnDust(4);
+      rt.sparkBurst = 8;
+      rt.limpDrag = true;
+    } else {
+      plantFoot(limpIdx);
+      const h = new THREE.Vector3();
+      rt.mech.legs[healthy].ankle.getWorldPosition(h);
+      rt.limpSwingFrom = h;
+      const land = restFootWorld(healthy, rt.mech.root.rotation.y);
+      land.addScaledVector(rt.gaitAxis, stride * 0.42);
+      land.y = groundAt(land.x, land.z) + rt.mech.legs[healthy].ankleH * MECH_SCALE;
+      rt.limpLand = land;
+      rt.limpDrag = false;
+    }
+    rt.limpPhase = phase;
+  }
+  if (phase === 'A' && !rt.limpLand) {
+    const h = new THREE.Vector3();
+    rt.mech.legs[healthy].ankle.getWorldPosition(h);
+    rt.limpSwingFrom = h;
+    const land = restFootWorld(healthy, rt.mech.root.rotation.y);
+    land.addScaledVector(rt.gaitAxis, stride * 0.42);
+    land.y = groundAt(land.x, land.z) + rt.mech.legs[healthy].ankleH * MECH_SCALE;
+    rt.limpLand = land;
+  }
+  if (phase === 'B') {
+    rt.limpDrag = true;
+    rt.dragSpark += dt;
+  }
+}
+
+function limpFootTarget(idx, limpIdx, rest, stride, spec, w) {
+  const healthy = idx !== limpIdx;
+  const u = rt.limpCycleU || 0;
+  let pos = rest.clone();
+  let pitch = 0;
+  if (rt.limpPhase === 'A' && healthy) {
+    const q = Math.min(1, u / Math.max(0.05, LIMP_PHASE_A));
+    const from = rt.limpSwingFrom || rest;
+    const to = rt.limpLand || rest;
+    pos = from.clone().lerp(to, smooth(q));
+    const s2 = Math.sin(Math.PI * q);
+    pos.y = groundAt(pos.x, pos.z) + rt.mech.legs[idx].ankleH * MECH_SCALE + spec.stepLift * MECH_SCALE * s2 * s2;
+    pitch = -0.18 * Math.sin(2 * Math.PI * q) * s2 * s2;
+  } else if (rt.limpPhase === 'B' && !healthy) {
+    const q = Math.min(1, Math.max(0, (u - LIMP_PHASE_A) / Math.max(0.05, 1 - LIMP_PHASE_A)));
+    const from = rt.limpDragFrom || rt.limpPlant[idx] || rest;
+    pos = from.clone().lerp(rest, smooth(q));
+    pos.y = groundAt(pos.x, pos.z) + rt.mech.legs[idx].ankleH * MECH_SCALE;
+  } else {
+    const plant = rt.limpPlant[idx] || rest;
+    pos = plant.clone();
+    pos.y = groundAt(pos.x, pos.z) + rt.mech.legs[idx].ankleH * MECH_SCALE;
+  }
+  return { pos: rest.clone().lerp(pos, w), pitch };
 }
