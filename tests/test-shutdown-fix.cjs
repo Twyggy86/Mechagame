@@ -43,7 +43,7 @@ fs.mkdirSync(OUT, { recursive: true });
         if (mobile) await page.tap('#modeBtn'); else await page.click('#modeBtn');
         await sleep(80);
       }
-      if (hidden && sel.includes('data-kind')) {
+      if (hidden && (sel.includes('data-kind') || sel.includes('data-limp'))) {
         if (mobile) await page.tap('#gearBtn'); else await page.click('#gearBtn');
         await sleep(80);
       }
@@ -281,6 +281,7 @@ fs.mkdirSync(OUT, { recursive: true });
     const overheatTurn = s.turn;
     await sleep(3200);
     await btn('[data-kind=light]'); await sleep(500);
+    await btn('#gearBtn');
     await assertDown('immediate shutdown, light');
     await btn('#next'); await sleep(700);
     s = await st();
@@ -290,6 +291,7 @@ fs.mkdirSync(OUT, { recursive: true });
     assert(/tento tah vynechá/.test(s.log));
     await assertDown('skipped turn, light');
     await btn('[data-kind=heavy]'); await sleep(500);
+    await btn('#gearBtn');
     await assertDown('skipped turn, heavy');
     await btn('#camC'); await sleep(200);
     await page.screenshot({ path: path.join(OUT, 'shutdown-fix-' + label + '.png') });

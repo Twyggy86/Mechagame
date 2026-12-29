@@ -63,7 +63,7 @@ async function reveal(page, sel) {
   }, sel);
   if (!hidden) return;
   if (sel.includes('data-mode') || sel === '#hold') await clickRaw(page, '#modeBtn');
-  else if (sel === '#scale' || sel === '#speed' || sel.includes('data-kind')) await clickRaw(page, '#gearBtn');
+  else if (sel === '#scale' || sel === '#speed' || sel.includes('data-kind') || sel.includes('data-limp')) await clickRaw(page, '#gearBtn');
 }
 
 async function click(page, sel) {

@@ -31,6 +31,22 @@ export const RESTART_ACC = 10;     // extra accuracy penalty % on the restart tu
 export const MANUAL_VULN = 25;     // info only: enemies +25 % to hit a shut-down mech
 export const TURN_BP = 1;          // BP per 60° when the legs do not follow the last step
 
+// Limp: a leg at or above this damage drags. 100 % is out of action and is not handled in this batch.
+export const LIMP_THRESHOLD = 80;
+export const LIMP_TEST_DMG = 85;
+export const LIMP_WALK_DIV = 2;    // walk MP halved, rounded down, minimum 1
+export const LIMP_RISK = 10;       // extra slip/fall risk % on each hex while limping
+export const LIMP_DEFENSE_DIV = 2; // movement defense bonus halved
+
+// Gait bob. Sizes are multiplied by MECH_SCALE in the poser.
+export const BOB = {
+  heavy: { amp: 0.11, runAmp: 0.16, turnAmp: 0.06, backAmp: 0.07, crouch: 0.10, roll: 0.032, armLag: 0.14, shake: 0.045, leanWalk: 0.062, leanRun: 0.12, leanBack: 0.028, leanRate: 4.2 },
+  light: { amp: 0.07, runAmp: 0.11, turnAmp: 0.04, backAmp: 0.045, crouch: 0.07, roll: 0.024, armLag: 0.08, shake: 0, leanWalk: 0.055, leanRun: 0.11, leanBack: 0.024, leanRate: 8.5 },
+};
+export const ARC_HALF = 0.5;       // arc starts and ends this fraction of a hex from the turn
+export const SLIP_BLEND = 0.2;     // seconds to blend the current pose into the slip
+export const SLIP_RUN_SLIDE = 0.55; // forward slide after a running slip, before MECH_SCALE
+
 export const RISK_OVERHEAT = 10;   // extra risk % when heat > HEAT_WARN
 export const RISK_LIGHT = 3;       // light mech subtracts this from risk
 export const RISK_DOWNHILL = 10;   // extra run risk when entering a lower hex

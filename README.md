@@ -1,6 +1,6 @@
 # Mechagame
 
-3D izometrická tahová příběhová Mecha-strategie pro mobilní zařízení. Tato verze je webový prototyp v Three.js: pohyb mechů po hexové mapě, teplo, uklouznutí, pády a vypnutí při přehřátí.
+3D izometrická tahová příběhová Mecha-strategie pro mobilní zařízení. Tato verze je webový prototyp v Three.js: pohyb mechů po hexové mapě, teplo, uklouznutí, pády a vypnutí při přehřátí. Chůze má houpání trupu, kulhání při poškozené noze a zatáčky po oblouku.
 
 ## Jak hru otevřít
 

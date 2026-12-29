@@ -1,5 +1,5 @@
 import {
-  HEAT_MAX, HEAT_WARN, JUMP_RISK, MODES, RISK_DOWNHILL, RISK_FALL_FRACTION, RISK_LIGHT, RISK_OVERHEAT, RUN_RISK, STAND_HEAT, TERRAIN,
+  HEAT_MAX, HEAT_WARN, JUMP_RISK, LIMP_RISK, LIMP_THRESHOLD, MODES, RISK_DOWNHILL, RISK_FALL_FRACTION, RISK_LIGHT, RISK_OVERHEAT, RUN_RISK, STAND_HEAT, TERRAIN,
 } from '../data/rules.js';
 import { DIR_NAMES, dirAngle, key } from '../core/hex.js';
 import { rt } from '../core/runtime.js';
@@ -21,6 +21,7 @@ export function riskChance(from, to, mode, heat) {
   } else if (mode === 'jump') {
     base = JUMP_RISK[to.t] || 0;
   }
+  if (S.legDmg.some(d => d >= LIMP_THRESHOLD && d < 100)) base += LIMP_RISK;
   if (base <= 0) return 0;
   if (heat > HEAT_WARN) base += RISK_OVERHEAT;
   if (S.kind === 'light') base -= RISK_LIGHT;
@@ -76,7 +77,7 @@ export function onArrive(a) {
       const shift = Math.random() < 0.5 ? -1 : 1;
       const nf = (S.facing + shift + 6) % 6;
       S.facing = nf;
-      rt.anims.push({ type: 'slip', t: 0, dur: 2.3, to: dirAngle(nf), dir: nf, shift });
+      rt.anims.push({ type: 'slip', t: 0, dur: 2.3, to: dirAngle(nf), dir: nf, shift, fromRun: mode === 'run', fromJump: mode === 'jump' });
       S.log = (tk ? 'Testovací pole: mech uklouzl' : 'Mech uklouzl (' + where + ', riziko ' + Math.round(chance) + ' %, hod ' + Math.round(roll) + ')') +
         '. Pohyb končí na tomto hexu, zbylé BP propadly, natočení se posunulo o jednu stranu na ' + DIR_NAMES[nf] + '.';
     } else {

@@ -20,8 +20,14 @@ export function resize() {
 export function placeCamera() {
   const el = Math.atan(1 / Math.SQRT2); // true isometric elevation ~35.26°
   const d = 70;
-  rt.camera.position.set(rt.cam.target.x + d * Math.cos(el) * Math.sin(rt.cam.az), rt.cam.target.y + d * Math.sin(el), rt.cam.target.z + d * Math.cos(el) * Math.cos(rt.cam.az));
+  const shake = rt.camShake || 0;
+  rt.camera.position.set(
+    rt.cam.target.x + d * Math.cos(el) * Math.sin(rt.cam.az) + shake,
+    rt.cam.target.y + d * Math.sin(el) + shake * 0.4,
+    rt.cam.target.z + d * Math.cos(el) * Math.cos(rt.cam.az),
+  );
   rt.camera.lookAt(rt.cam.target);
+  rt.camShake *= 0.82;
 }
 
 export function centerOnMech() {
