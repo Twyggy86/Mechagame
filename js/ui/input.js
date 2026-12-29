@@ -4,6 +4,7 @@ import { S, canAct, facingLocked } from '../core/state.js';
 import { panBy, pick, setZoom } from '../render/camera.js';
 import { centerOnMech } from '../render/camera.js';
 import { standUp } from '../rules/falls.js';
+import { applyMechScale } from '../render/mech.js';
 import { addWaypoint, cancelRoute, confirmMove, handleTap, newTurn, switchKind } from './actions.js';
 
 const $ = id => document.getElementById(id);
@@ -83,6 +84,15 @@ export function bindInput() {
   $('stand').addEventListener('click', standUp);
   $('camL').addEventListener('click', () => { rt.cam.az -= Math.PI / 3; });
   $('camR').addEventListener('click', () => { rt.cam.az += Math.PI / 3; });
+  const scale = $('scale');
+  const scalev = $('scalev');
+  const showScale = v => { scalev.textContent = Number(v).toFixed(2).replace('.', ','); };
+  showScale(scale.value);
+  scale.addEventListener('input', () => {
+    showScale(scale.value);
+    if (S.busy) rt.pendingScale = Number(scale.value);
+    else { rt.pendingScale = null; applyMechScale(scale.value); }
+  });
   $('camC').addEventListener('click', () => { centerOnMech(); });
   window.addEventListener('keydown', e => {
     if (e.key === 'Escape') cancelRoute();

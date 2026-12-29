@@ -16,6 +16,31 @@ fs.mkdirSync(OUT, { recursive: true });
   const S = () => st(page);
   try {
     let s = await S();
+    assert(Math.abs(s.mechScale - 0.75) < 0.001, 'default mech scale');
+    assert(Math.abs(s.rootScale - 0.75) < 0.001, 'default root scale');
+    const setScale = async (v) => {
+      await page.$eval('#scale', (el, value) => { el.value = String(value); el.dispatchEvent(new Event('input', { bubbles: true })); }, v);
+      await sleep(80);
+    };
+    await setScale(1);
+    s = await S();
+    assert(Math.abs(s.mechScale - 1) < 0.001 && Math.abs(s.rootScale - 1) < 0.001, 'slider sets scale 1');
+    const walkMs = async () => {
+      const t0 = Date.now();
+      await page.evaluate(() => { const P = window.__proto; P.S.preview = P.H(0, 3); document.getElementById('go').disabled = false; document.getElementById('go').click(); });
+      await idle(page);
+      return Date.now() - t0;
+    };
+    const fast = await walkMs();
+    await reload();
+    await setScale(0.5);
+    s = await S();
+    assert(Math.abs(s.mechScale - 0.5) < 0.001 && Math.abs(s.rootScale - 0.5) < 0.001, 'slider sets scale 0.5');
+    const slow = await walkMs();
+    assert(slow > fast * 1.45, 'smaller mech walks slower ' + JSON.stringify({ fast, slow }));
+    log('SCALE ok', JSON.stringify({ fast, slow, ratio: +(slow / fast).toFixed(2) }));
+    await reload();
+    s = await S();
     assert(s.reachCount > 0, 'reach set at turn start');
     assert(s.highlightCount > 0, 'reachable hexes highlighted at turn start');
     await click(page, '[data-mode=run]');
@@ -120,7 +145,7 @@ fs.mkdirSync(OUT, { recursive: true });
       s = await S();
       if (s.animType === 'turn') {
         sawTurn = true;
-        if (s.feet.some(f => f.p[1] > 0.21)) lifted = true;
+        if (s.feet.some(f => f.p[1] > 0.32)) lifted = true;
         if (i === 4) { await shot('preslapovani'); }
       }
       if (s.feet.some(f => f.p.some(v => !Number.isFinite(v))) || s.root.some(v => !Number.isFinite(v))) nan = true;
@@ -150,7 +175,7 @@ fs.mkdirSync(OUT, { recursive: true });
     assert.equal(s.facing, t180);
     assert.equal(s.lockedMode, null);
     const feetY = s.feet.map(f => +f.p[1].toFixed(2));
-    assert(feetY.every(y => Math.abs(y - 0.18) < 0.03 || Math.abs(y - 0.16) < 0.03), 'feet replanted ' + feetY);
+    assert(feetY.every(y => Math.abs(y - 0.27) < 0.03 || Math.abs(y - 0.24) < 0.03), 'feet replanted ' + feetY);
     log('TURN IN PLACE ok', JSON.stringify({ facing: s.facing, want: t180, maxLift: +maxLift.toFixed(2), feetY, lock: s.lockedMode }));
 
     // slip test hex
@@ -177,11 +202,11 @@ fs.mkdirSync(OUT, { recursive: true });
     assert(s.facing === 1 || s.facing === 5, 'facing shifted by one from 0, got ' + s.facing);
     assert.equal(s.fallen, false);
     assert(sawSlide && sawHold && sawRecover, 'slip phases ' + JSON.stringify({ sawSlide, sawHold, sawRecover }));
-    assert(split > 1.02, 'feet split along the body ' + split);
-    assert(holdFootY.every(y => y < 0.28), 'sliding feet stay on the ground ' + holdFootY);
+    assert(split > 1.4, 'feet split along the body ' + split);
+    assert(holdFootY.every(y => y < 0.38), 'sliding feet stay on the ground ' + holdFootY);
     assert(!slipNan, 'no NaN during slip');
     const slipFeetY = s.feet.map(f => +f.p[1].toFixed(2));
-    assert(slipFeetY.every(y => Math.abs(y - 0.18) < 0.04 || Math.abs(y - 0.16) < 0.04), 'feet planted after slip ' + slipFeetY);
+    assert(slipFeetY.every(y => Math.abs(y - 0.27) < 0.04 || Math.abs(y - 0.24) < 0.04), 'feet planted after slip ' + slipFeetY);
     assert.equal(s.slipPhase, null);
     await click(page, '#camC'); await shot('uklouznuti');
     log('SLIP test ok', JSON.stringify({ facing: s.facing, rem: s.remaining, split: +split.toFixed(2), feetY: slipFeetY, log: s.log }));
@@ -284,7 +309,7 @@ fs.mkdirSync(OUT, { recursive: true });
 
     // mobile layout check: buttons visible
     const layout = await page.evaluate(() => {
-      const ids = ['hold', 'next', 'go', 'facing'];
+      const ids = ['hold', 'next', 'go', 'facing', 'scale'];
       return ids.map(id => { const r = document.getElementById(id).getBoundingClientRect(); return { id, x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), inView: r.bottom <= innerHeight && r.right <= innerWidth && r.top >= 0 }; });
     });
     log('LAYOUT', JSON.stringify(layout));

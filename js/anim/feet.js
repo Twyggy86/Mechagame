@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { MECH_SCALE } from '../data/rules.js';
+import { MECH_SCALE, mechTime } from '../data/rules.js';
 import { shortAngle } from '../core/hex.js';
 import { rt } from '../core/runtime.js';
 import { groundAt } from '../core/world.js';
@@ -31,7 +31,7 @@ export function planShuffle(a) {
   a.toN = a.from + a.delta;
   const mag = Math.abs(a.delta);
   a.n = mag < 0.03 ? 0 : Math.max(2, Math.ceil(mag / (Math.PI / 6) - 1e-6));
-  a.dur = Math.max(0.25, a.n * 0.17);
+  a.dur = mechTime(Math.max(0.25, a.n * 0.17));
   a.steps = [];
   captureFeet();
   // which foot starts: the one on the outside of the turn is fine; alternate
