@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { MECH_SCALE } from '../data/rules.js';
+import { LIMP_THRESHOLD, MECH_SCALE, SPARK_CAP, SPARK_SIZE, WISP_CAP } from '../data/rules.js';
 import { rt } from '../core/runtime.js';
 import { S } from '../core/state.js';
 
@@ -47,32 +47,98 @@ export function updateGlass() {
   });
 }
 
-export function spawnSparks(n) {
-  for (let i = 0; i < n; i++) {
-    const mat = new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.95, depthWrite: false });
-    const mesh = new THREE.Mesh(rt.puffGeo, mat);
-    const side = SlegSide();
-    mesh.position.set(
-      rt.mech.root.position.x + side * 0.35 * MECH_SCALE,
-      rt.mech.root.position.y + 0.7 * MECH_SCALE,
-      rt.mech.root.position.z,
-    );
-    mesh.scale.setScalar(0.06 * MECH_SCALE);
-    rt.smokeGroup.add(mesh);
-    rt.dust.push({ mesh, age: 0, life: 0.28 + Math.random() * 0.2, vx: (Math.random() - 0.5) * 1.4, vz: (Math.random() - 0.5) * 1.4 });
-  }
-  if (Math.random() < 0.35) {
-    const mat = new THREE.MeshStandardMaterial({ color: 0x9aa0a6, transparent: true, opacity: 0.28, depthWrite: false });
-    const mesh = new THREE.Mesh(rt.puffGeo, mat);
-    mesh.position.set(rt.mech.root.position.x, rt.mech.root.position.y + 0.9 * MECH_SCALE, rt.mech.root.position.z);
-    mesh.scale.setScalar(0.08 * MECH_SCALE);
-    rt.smokeGroup.add(mesh);
-    rt.dust.push({ mesh, age: 0, life: 0.7, vx: 0.1, vz: 0.05 });
-  }
+function damagedLegIndex() {
+  if (!rt.mech) return -1;
+  return rt.mech.legs.findIndex(L => {
+    const d = S.legDmg[L.side < 0 ? 0 : 1];
+    return d >= LIMP_THRESHOLD && d < 100;
+  });
 }
 
-function SlegSide() {
-  return S.legDmg[0] >= 80 ? -1 : 1;
+function kneeWorld(out = new THREE.Vector3()) {
+  const idx = damagedLegIndex();
+  if (idx < 0) return null;
+  const L = rt.mech.legs[idx];
+  L.knee.getWorldPosition(out);
+  // Push the effect out of the joint mesh so it stays visible at default zoom.
+  const side = new THREE.Vector3(L.side, 0.15, 0).applyQuaternion(rt.mech.root.quaternion);
+  out.addScaledVector(side, 0.28 * MECH_SCALE);
+  return out;
+}
+
+export function spawnSparks(n) {
+  const knee = kneeWorld();
+  if (!knee) return;
+  for (let i = 0; i < n && rt.sparks.length < SPARK_CAP; i++) {
+    const mat = new THREE.MeshBasicMaterial({ color: 0xfff6c2, transparent: true, opacity: 1, depthWrite: false, depthTest: false, fog: false });
+    const mesh = new THREE.Mesh(rt.puffGeo, mat);
+    mesh.renderOrder = 5;
+    mesh.position.copy(knee);
+    mesh.position.x += (Math.random() - 0.5) * 0.08 * MECH_SCALE;
+    mesh.position.z += (Math.random() - 0.5) * 0.08 * MECH_SCALE;
+    mesh.scale.setScalar(SPARK_SIZE * MECH_SCALE * (0.75 + Math.random() * 0.5));
+    rt.smokeGroup.add(mesh);
+    rt.sparks.push({
+      mesh, age: 0, life: 0.45 + Math.random() * 0.2,
+      vx: (Math.random() - 0.5) * 1.6,
+      vy: 0.8 + Math.random() * 1.1,
+      vz: (Math.random() - 0.5) * 1.6,
+    });
+  }
+  spawnWisp();
+}
+
+function spawnWisp() {
+  if (rt.wisps.length >= WISP_CAP) return;
+  const knee = kneeWorld();
+  if (!knee) return;
+  const mat = new THREE.MeshBasicMaterial({ color: 0xb7bdc2, transparent: true, opacity: 0.34, depthWrite: false, depthTest: false, fog: false });
+  const mesh = new THREE.Mesh(rt.puffGeo, mat);
+  mesh.renderOrder = 4;
+  mesh.position.copy(knee);
+  mesh.scale.set(0.07 * MECH_SCALE, 0.16 * MECH_SCALE, 0.07 * MECH_SCALE);
+  rt.smokeGroup.add(mesh);
+  rt.wisps.push({ mesh, age: 0, life: 0.85 + Math.random() * 0.3 });
+}
+
+export function updateSparks(dt) {
+  const limp = damagedLegIndex() >= 0 && !S.shutdown && !S.fallen;
+  if (limp && rt.sparkBurst > 0) {
+    spawnSparks(rt.sparkBurst);
+    rt.sparkBurst = 0;
+  }
+  if (limp && rt.limpDrag) {
+    rt.dragSpark += dt;
+    if (rt.dragSpark > 0.12) { rt.dragSpark = 0; spawnSparks(2); }
+  }
+  if (limp && !S.busy && rt.walkWeight < 0.15) {
+    rt.sparkIdle += dt;
+    if (rt.sparkIdle > 1.6) { rt.sparkIdle = 0; spawnSparks(2); }
+  } else if (!limp) {
+    rt.sparkIdle = 0;
+  }
+  for (let i = rt.sparks.length - 1; i >= 0; i--) {
+    const p = rt.sparks[i];
+    p.age += dt;
+    const u = p.age / p.life;
+    if (u >= 1) { rt.smokeGroup.remove(p.mesh); p.mesh.material.dispose(); rt.sparks.splice(i, 1); continue; }
+    p.vy -= dt * 4.2;
+    p.mesh.position.x += p.vx * MECH_SCALE * dt;
+    p.mesh.position.y += p.vy * MECH_SCALE * dt;
+    p.mesh.position.z += p.vz * MECH_SCALE * dt;
+    p.mesh.material.opacity = Math.max(0, 1 - u * u);
+    p.mesh.scale.multiplyScalar(1 - dt * 0.35);
+  }
+  for (let i = rt.wisps.length - 1; i >= 0; i--) {
+    const p = rt.wisps[i];
+    p.age += dt;
+    const u = p.age / p.life;
+    if (u >= 1) { rt.smokeGroup.remove(p.mesh); p.mesh.material.dispose(); rt.wisps.splice(i, 1); continue; }
+    p.mesh.position.y += dt * 0.55 * MECH_SCALE;
+    p.mesh.scale.x += dt * 0.08 * MECH_SCALE;
+    p.mesh.scale.z += dt * 0.08 * MECH_SCALE;
+    p.mesh.material.opacity = 0.34 * (1 - u);
+  }
 }
 
 export function spawnDust(n) {
