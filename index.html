@@ -54,14 +54,13 @@
 <div id="helpPop" class="panel pop" hidden>
   <div class="pop-title">Barvy polí</div>
   <div class="legend">
-    <span><i style="background:#4fd1ff"></i>dosah</span>
-    <span><i style="background:#ffb13b"></i>jen během</span>
-    <span><i style="background:#c58bff"></i>skok</span>
+    <span><i style="background:#3ee6ff"></i>chůze</span>
+    <span><i style="background:#ffb020"></i>běh</span>
+    <span><i style="background:#c77dff"></i>skok</span>
     <span><i style="background:#fff27a"></i>cíl</span>
-    <span><i style="background:#ff7a1a"></i>riziko pádu</span>
-    <span><i style="background:#ffb020"></i>test: uklouznutí</span>
-    <span><i style="background:#ff3b6b"></i>test: pád</span>
+    <span><i class="stripe"></i>nebezpečí</span>
     <span><i style="background:#9fffe0"></i>konečné natočení</span>
+    <span>Otočení nohou mimo směr kroku: 1 BP za 60°. Šipka ukazuje cenu.</span>
   </div>
 </div>
 <div id="settingsPop" class="panel pop" hidden>
@@ -85,6 +84,9 @@
 <div id="ui" class="panel">
   <div class="row" id="standrow">
     <button id="stand" class="primary" hidden>Vstát</button>
+    <button id="shut" hidden title="příští tah −45 % tepla, nahození 2 BP, nepřátelé +25 % na zásah">Odstavit</button>
+    <button id="restart" class="primary" hidden>Nahodit reaktor</button>
+    <button id="stayoff" hidden>Nechat vypnutý</button>
   </div>
   <div class="row">
     <button id="go" class="primary" disabled>Jít</button>

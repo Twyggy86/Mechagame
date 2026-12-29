@@ -144,10 +144,11 @@ fs.mkdirSync(OUT, { recursive: true });
     await sleep(100); await idle(page);
     s = await S();
     assert.equal(s.facing, tgt, 'turned');
-    assert.equal(s.lockedMode, null, 'turn in place does not lock');
+    assert.equal(s.spent, 1, '60 degree turn costs 1 BP');
+    assert.equal(s.lockedMode, 'walk', 'paid turn in place locks walk');
     await click(page, '[data-mode=run]');
-    s = await S(); assert.equal(s.mode, 'run', 'can switch before moving');
-    await click(page, '[data-mode=walk]');
+    s = await S(); assert.equal(s.mode, 'walk', 'cannot switch after a paid turn');
+    await click(page, '#next');
     // walk one hex south
     s = await moveTo(page, 0, 3);
     assert.equal(s.lockedMode, 'walk');
@@ -243,7 +244,8 @@ fs.mkdirSync(OUT, { recursive: true });
     for (let i = 0; i < 100; i++) { s = await S(); for (const f of s.feet) maxLift = Math.max(maxLift, f.p[1]); if (!s.busy && i > 2) break; await sleep(40); }
     s = await S();
     assert.equal(s.facing, t180);
-    assert.equal(s.lockedMode, null);
+    assert.equal(s.lockedMode, 'walk');
+    assert.equal(s.spent, 3, '180 degree turn costs 3 BP');
     const feetY = s.feet.map(f => +f.p[1].toFixed(2));
     assert(feetY.every(y => Math.abs(y - 0.27) < 0.03 || Math.abs(y - 0.24) < 0.03), 'feet replanted ' + feetY);
     log('TURN IN PLACE ok', JSON.stringify({ facing: s.facing, want: t180, maxLift: +maxLift.toFixed(2), feetY, lock: s.lockedMode }));

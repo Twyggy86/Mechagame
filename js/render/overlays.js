@@ -3,12 +3,102 @@ import { R, dirVec, hexDist, hexToWorld, key } from '../core/hex.js';
 import { rt } from '../core/runtime.js';
 import { S, canAct, facingLocked } from '../core/state.js';
 import { H, hexes, testKind, topY } from '../core/world.js';
-import { computeReach, planRouteCut, plannedFinalFacing } from '../rules/movement.js';
+import { computeReach, facingTurnCost, planRouteCut, plannedFinalFacing, routeTotalCost } from '../rules/movement.js';
+import { REACH_DIM, REACH_FILL, REACH_JUMP, REACH_RUN, REACH_WALK, RISK_STRIPE } from '../data/rules.js';
+import { riskChance } from '../rules/falls.js';
+import { remaining, turnSteps } from '../core/state.js';
 import { computeRouteRisk } from '../rules/falls.js';
 import { updateHud } from '../ui/hud.js';
 import { textSprite } from './labels.js';
 
-const COL = { walk: 0x4fd1ff, run: 0xffb13b, jump: 0xc58bff, preview: 0xfff27a, hover: 0xffffff, wp: 0x7dff9a };
+const COL = { walk: REACH_WALK, run: REACH_RUN, jump: REACH_JUMP, preview: 0xfff27a, hover: 0xffffff, wp: 0x7dff9a };
+
+function stripeTexture() {
+  const c = document.createElement('canvas');
+  c.width = 64; c.height = 64;
+  const g = c.getContext('2d');
+  g.clearRect(0, 0, 64, 64);
+  g.strokeStyle = 'rgba(255,255,255,0.95)';
+  g.lineWidth = 7;
+  for (let i = -64; i < 128; i += 16) {
+    g.beginPath(); g.moveTo(i, 0); g.lineTo(i + 64, 64); g.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2.2, 2.2);
+  return tex;
+}
+let STRIPES = null;
+
+function ensureFx() {
+  if (!STRIPES) STRIPES = stripeTexture();
+  if (!rt.reachOutline) {
+    rt.reachOutline = new THREE.Group();
+    rt.scene.add(rt.reachOutline);
+  }
+  if (!rt.pulseRing) {
+    rt.pulseRing = new THREE.Mesh(
+      new THREE.TorusGeometry(R * 0.78, 0.07, 6, 6),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthWrite: false }),
+    );
+    rt.pulseRing.rotation.x = Math.PI / 2;
+    rt.pulseRing.rotation.z = Math.PI / 6;
+    rt.pulseRing.visible = false;
+    rt.scene.add(rt.pulseRing);
+  }
+}
+
+function hexIsRisky(h) {
+  if (testKind(h)) return true;
+  if (S.mode === 'walk') return false;
+  const here = H(S.pos.q, S.pos.r);
+  return riskChance(here, h, S.mode, S.heat) > 0 && rt.reach.has(key(h.q, h.r));
+}
+
+function rebuildOutline() {
+  ensureFx();
+  while (rt.reachOutline.children.length) {
+    const c = rt.reachOutline.children.pop();
+    c.geometry?.dispose?.();
+    rt.reachOutline.remove(c);
+  }
+  if (!rt.reach.size || S.busy) { rt.reachOutline.visible = false; return; }
+  rt.reachOutline.visible = true;
+  const modeCol = S.mode === 'jump' ? REACH_JUMP : S.mode === 'run' ? REACH_RUN : REACH_WALK;
+  const glowMat = new THREE.MeshBasicMaterial({ color: modeCol, transparent: true, opacity: 0.28, depthWrite: false });
+  const lineMat = new THREE.MeshBasicMaterial({ color: modeCol, transparent: true, opacity: 0.95, depthWrite: false });
+  for (const h of hexes.values()) {
+    const k = key(h.q, h.r);
+    if (!rt.reach.has(k)) continue;
+    const c = hexToWorld(h.q, h.r);
+    for (let d = 0; d < 6; d++) {
+      const nq = h.q + [[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]][d][0];
+      const nr = h.r + [[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]][d][1];
+      if (rt.reach.has(key(nq, nr))) continue;
+      const n = hexToWorld(nq, nr);
+      const mx = (c.x + n.x) / 2, mz = (c.z + n.z) / 2;
+      const y = topY(h) + 0.08;
+      const ang = Math.atan2(n.x - c.x, n.z - c.z) + Math.PI / 2;
+      const glow = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.04, R * 0.98), glowMat);
+      const line = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.05, R * 0.92), lineMat);
+      glow.position.set(mx, y, mz); glow.rotation.y = ang;
+      line.position.set(mx, y + 0.01, mz); line.rotation.y = ang;
+      rt.reachOutline.add(glow, line);
+    }
+  }
+}
+
+export function updateReachPulse(t) {
+  if (!rt.pulseRing) return;
+  const h = S.preview || S.hover;
+  if (!h || S.busy) { rt.pulseRing.visible = false; return; }
+  const p = hexToWorld(h.q, h.r);
+  rt.pulseRing.visible = true;
+  rt.pulseRing.position.set(p.x, topY(h) + 0.16, p.z);
+  const u = 0.55 + 0.45 * (0.5 + 0.5 * Math.sin(t * 2.2));
+  rt.pulseRing.material.opacity = u;
+  rt.pulseRing.material.color.setHex(S.preview === h ? 0xfff27a : 0xffffff);
+}
 
 export function refreshOverlays() {
   computeReach();
@@ -16,23 +106,35 @@ export function refreshOverlays() {
   computeRouteRisk(route);
   const routeKeys = new Set();
   if (route && route.entries) for (const en of route.entries) { routeKeys.add(key(en.to.q, en.to.r)); routeKeys.add(key(en.from.q, en.from.r)); }
+  ensureFx();
+  const reachOn = rt.reach.size > 0 && !S.busy;
   for (const h of hexes.values()) {
     const k = key(h.q, h.r);
     const v = rt.hexViews.get(k);
     const rc = rt.reach.get(k);
     let color = null, op = 0;
-    if (rc) { color = COL[rc.kind]; op = 0.42; }
-    if (S.waypoints.includes(h)) { color = COL.wp; op = 0.45; }
-    if (S.preview === h) { color = COL.preview; op = 0.6; }
-    else if (routeKeys.has(k) && S.preview) { op = Math.max(op, 0.34); }
-    if (S.hover === h && !S.busy) { color = color ?? COL.hover; op = Math.min(0.75, op + 0.22); }
+    if (rc) { color = COL[rc.kind] ?? COL[S.mode]; op = REACH_FILL; }
+    if (S.waypoints.includes(h)) { color = COL.wp; op = 0.36; }
+    if (S.preview === h) { color = COL.preview; op = 0.42; }
+    else if (routeKeys.has(k) && S.preview) { op = Math.max(op, 0.28); }
+    const risky = hexIsRisky(h) || (rt.routeRisk.has(k) && S.preview);
+    if (!v.stripes) {
+      v.stripes = new THREE.Mesh(v.overlay.geometry, new THREE.MeshBasicMaterial({ map: STRIPES, color: RISK_STRIPE, transparent: true, opacity: 0.55, depthWrite: false }));
+      v.stripes.position.copy(v.overlay.position);
+      v.stripes.position.y += 0.03;
+      rt.scene.add(v.stripes);
+    }
+    v.stripes.visible = !!risky && !S.busy;
     v.overlay.visible = op > 0 && !S.busy;
-    // risky hexes on the previewed route: orange
-    const rk = rt.routeRisk.get(k);
-    if (rk !== undefined && S.preview && !S.busy) { v.overlay.material.color.setHex(testKind(h) ? 0xff4fd8 : 0xff7a1a); v.overlay.material.opacity = 0.62; v.overlay.visible = true; }
-    else if (color !== null) { v.overlay.material.color.setHex(color); v.overlay.material.opacity = op; }
-    else v.overlay.material.opacity = op;
+    if (color !== null) { v.overlay.material.color.setHex(color); v.overlay.material.opacity = op; }
+    else v.overlay.material.opacity = 0;
+    const top = v.mesh.material[1];
+    if (v.baseTop == null) v.baseTop = top.color.getHex();
+    const dim = reachOn && !rc && !(h.q === S.pos.q && h.r === S.pos.r);
+    top.color.setHex(v.baseTop);
+    if (dim) top.color.multiplyScalar(REACH_DIM);
   }
+  rebuildOutline();
   buildRouteVisual(route);
   updateArrows();
   updateHud(route);
@@ -124,7 +226,7 @@ export function initArrows() {
 }
 
 export function updateArrows() {
-  rt.arrowsVisible = !S.busy && canAct() && !facingLocked() && (S.facingMode || rt.arrived);
+  rt.arrowsVisible = !S.busy && canAct() && !facingLocked() && (S.facingMode || rt.arrived || !!S.preview);
   rt.arrowGroup.visible = rt.arrowsVisible;
   if (!rt.arrowsVisible) return;
   const h = H(S.pos.q, S.pos.r);
@@ -135,8 +237,45 @@ export function updateArrows() {
     a.position.set(c.x + dv.x * R * 0.98, topY(h) + 0.25, c.z + dv.z * R * 0.98);
     // arrow geometry points along -z after rotateX? compute: shape y -> after rotateX(-PI/2): y->z? rotation x -90 maps (x,y,z)->(x,z,-y). So +y -> -z. Point is at -z. Rotate so -z aligns with dv: rotation.y = atan2(dv.x, dv.z) + PI
     a.rotation.y = Math.atan2(dv.x, dv.z) + Math.PI;
-    const active = i === S.facing;
-    a.material.color.setHex(active ? 0xffffff : 0xffb13b);
+    const base = S.preview ? plannedFinalFacing(planRouteCut(S.preview)) : S.facing;
+    const cost = facingTurnCost(base, i);
+    const path = S.preview ? planRouteCut(S.preview).cost : 0;
+    const afford = isFinite(cost) && path + cost <= remaining();
+    const active = i === (S.endFacing ?? base);
+    a.material.color.setHex(!afford ? 0x66707a : active ? 0xffffff : 0xffb13b);
     a.scale.setScalar(active ? 1.2 : 1);
+    a.userData.cost = afford ? cost : null;
+  }
+  updateArrowCosts();
+}
+
+function updateArrowCosts() {
+  if (!rt.arrowCosts) {
+    rt.arrowCosts = [];
+    for (let i = 0; i < 6; i++) {
+      const lab = textSprite('0', '#1a1208', 'rgba(255,209,102,.92)', '#00000000');
+      lab.scale.set(1.15, 0.42, 1);
+      rt.arrowGroup.add(lab);
+      rt.arrowCosts.push(lab);
+    }
+  }
+  for (let i = 0; i < 6; i++) {
+    const a = rt.arrows[i];
+    const lab = rt.arrowCosts[i];
+    const cost = a.userData.cost;
+    lab.visible = rt.arrowsVisible && cost != null && cost > 0;
+    if (!lab.visible) continue;
+    lab.position.copy(a.position);
+    lab.position.y += 0.55;
+    // textSprite is a new texture each call; replace only when the cost changes
+    if (lab.userData.cost !== cost) {
+      const next = textSprite(String(cost) + ' BP', '#1a1208', 'rgba(255,220,120,.95)', '#5a4010');
+      next.scale.set(1.35, 0.46, 1);
+      next.position.copy(lab.position);
+      rt.arrowGroup.remove(lab);
+      rt.arrowGroup.add(next);
+      rt.arrowCosts[i] = next;
+      next.userData.cost = cost;
+    }
   }
 }

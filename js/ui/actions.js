@@ -1,11 +1,12 @@
-import { MODES } from '../data/rules.js';
+import { MODES, RESTART_BP, TURN_BP } from '../data/rules.js';
 import { dirAngle, dirBetween, hexDist, hexToWorld, key, nearestDir, shortAngle } from '../core/hex.js';
 import { rt } from '../core/runtime.js';
-import { S, canAct, facingLocked } from '../core/state.js';
+import { S, canAct, facingLocked, remaining, turnSteps } from '../core/state.js';
 import { H, topY } from '../core/world.js';
 import { TERRAIN } from '../data/rules.js';
-import { planRouteCut } from '../rules/movement.js';
-import { applyTurnCooling, shutdownMessage } from '../rules/heat.js';
+import { facingTurnCost, planRouteCut, plannedFinalFacing, routeTotalCost } from '../rules/movement.js';
+import { applyTurnCooling, manualShutdown, shutdownMessage } from '../rules/heat.js';
+import { addHeat } from '../rules/heat.js';
 import { fallenMessage } from '../rules/falls.js';
 import { queueTurn } from '../anim/queue.js';
 import { releaseFeet } from '../anim/feet.js';
@@ -26,7 +27,7 @@ export function handleTap(cx, cy, shift, pick) {
   }
   if (rt.reach.has(k)) {
     if (shift) { S.preview = h; addWaypoint(); return; }
-    S.preview = h; rt.arrived = false; rt.refreshOverlays(); return;
+    S.preview = h; S.endFacing = null; rt.arrived = false; rt.refreshOverlays(); return;
   }
   // tap elsewhere: clear preview, keep waypoints
   S.preview = null;
@@ -55,20 +56,76 @@ export function cancelRoute() { if (!canAct()) return; S.preview = null; S.waypo
 export function setFacing(i) {
   if (S.busy || !canAct()) return;
   if (facingLocked()) { S.log = 'Po běhu je natočení nohou zamčené do konce tahu. Trup lze otočit o ±60°.'; rt.refreshOverlays(); return; }
+  // While a route is previewed, the arrow only chooses the facing at the end of the move.
+  if (S.preview) {
+    const route = planRouteCut(S.preview);
+    const base = plannedFinalFacing(route);
+    const cost = facingTurnCost(base, i);
+    const total = route.cost + (isFinite(cost) ? cost : 99);
+    if (!isFinite(cost) || total > remaining()) { S.log = 'Na toto konečné natočení nezbývá dost BP.'; rt.refreshOverlays(); return; }
+    S.endFacing = i === base ? null : i;
+    S.log = S.endFacing == null ? 'Konečné natočení podle posledního kroku, bez příplatku.' : 'Konečné natočení navíc ' + cost + ' BP.';
+    rt.refreshOverlays();
+    return;
+  }
   if (i === S.facing && Math.abs(shortAngle(dirAngle(i) - rt.mech.root.rotation.y)) < 0.01) return;
+  const steps = turnSteps(S.facing, i);
+  const cost = steps * TURN_BP;
+  if (cost > remaining()) { S.log = 'Na otočení nezbývá dost BP (' + cost + ' BP).'; rt.refreshOverlays(); return; }
+  S.spent += cost;
+  addHeat(cost * MODES.walk.heat);
+  // A paid turn in place locks the mode to walk.
+  S.lockedMode = 'walk';
+  S.mode = 'walk';
   S.facing = i;
   queueTurn(dirAngle(i), i, true);
-  S.busy = true; rt.refreshOverlays();
+  S.busy = true;
+  S.log = 'Otočení o ' + (steps * 60) + '° stojí ' + cost + ' BP. Režim je zamčen na chůzi.';
+  if (S.heat >= 100) { S.shutdown = true; S.shutNext = true; S.manualShut = false; }
+  rt.refreshOverlays();
+}
+
+export function shutReactor() {
+  if (!manualShutdown()) {
+    S.log = S.movedKind === 'run' || S.movedKind === 'jump'
+      ? 'Reaktor lze odstavit jen po stání nebo chůzi, ne po běhu ani skoku.'
+      : 'Reaktor teď nelze odstavit.';
+    rt.refreshOverlays();
+    return;
+  }
+  rt.refreshOverlays();
+}
+
+export function restartReactor() {
+  if (!S.manualShut || S.shutNext || S.busy || S.fallen || S.heat >= 100) return;
+  if (S.turn <= S.manualShutTurn) { S.log = 'Reaktor lze nahodit až v příštím tahu.'; rt.refreshOverlays(); return; }
+  if (remaining() < RESTART_BP) { S.log = 'Na nahození reaktoru nezbývá dost BP.'; rt.refreshOverlays(); return; }
+  S.spent += RESTART_BP;
+  S.manualShut = false;
+  S.shutdown = false;
+  S.restartPenalty = true;
+  S.lockedMode = S.mode;
+  S.log = 'Reaktor nahozen (' + RESTART_BP + ' BP). Přesnost tento tah navíc −10 %. Režim je zamčen.';
+  rt.refreshOverlays();
+}
+
+export function stayShut() {
+  if (!S.manualShut || S.busy) return;
+  S.log = 'Reaktor zůstává vypnutý. Ukonči tah tlačítkem Nový tah; chlazení bude znovu vyšší.';
+  rt.refreshOverlays();
 }
 
 export function confirmMove() {
   if (!S.preview || S.busy || !canAct()) return;
   const route = planRouteCut(S.preview);
-  if (!route.ok || route.cost > remainingSafe() || !route.entries.length) return;
-  S.preview = null; S.waypoints = [];
+  const total = routeTotalCost(route);
+  if (!route.ok || total > remainingSafe() || !route.entries.length) return;
+  const endFacing = S.endFacing;
+  S.preview = null; S.waypoints = []; S.endFacing = null;
   rt.arrived = false; S.facingMode = false;
   S.busy = true;
   S.lockedMode = S.mode;
+  rt.pendingEndFacing = endFacing;
   const mode = S.mode;
   const hold = mode === 'walk' && S.holdFacing;
   rt.moveCtx = { mode, cost: 0, heatAdd: 0, hexes: 0, stopped: null, last: null };
@@ -94,12 +151,27 @@ export function newTurn() {
   const cool = applyTurnCooling();
   S.spent = 0; S.moved = null;
   S.lockedMode = null; S.hexesMoved = 0; S.movedKind = null;
-  const wasShut = S.shutdown;
-  S.shutdown = S.shutNext || S.heat >= 100;
-  S.shutNext = false;
+  S.restartPenalty = false;
+  S.endFacing = null;
+  const wasManual = S.manualShut && !S.shutNext;
+  const forced = S.shutNext || S.heat >= 100;
+  if (forced) {
+    S.shutdown = true;
+    S.manualShut = false;
+    S.shutNext = false;
+  } else if (wasManual) {
+    S.shutdown = true;
+    S.manualShut = true;
+    S.shutNext = false;
+  } else {
+    S.shutdown = false;
+    S.manualShut = false;
+    S.shutNext = false;
+  }
   S.preview = null; S.waypoints = []; rt.arrived = false; S.facingMode = false;
-  S.log = S.shutdown ? 'Mech je ' + (S.heat >= 100 ? 'stále přehřátý a vypnutý' : 'vypnutý kvůli přehřátí') + ' a tento tah vynechá. Chlazení −' + cool + ' %.'
-    : (wasShut ? 'Mech se ochladil a znovu zapnul. Chlazení −' + cool + ' %.' : 'Nový tah. Chlazení −' + cool + ' %.');
+  if (forced) S.log = 'Mech je ' + (S.heat >= 100 ? 'stále přehřátý a vypnutý' : 'vypnutý kvůli přehřátí') + ' a tento tah vynechá. Chlazení −' + cool + ' %.';
+  else if (wasManual) S.log = 'Reaktor zůstal odstavený. Chlazení −' + cool + ' %. Můžeš nahodit reaktor za 2 BP, nebo nechat vypnutý.';
+  else S.log = 'Nový tah. Chlazení −' + cool + ' %.';
   if (S.fallen) S.log += ' ' + (S.shutdown ? 'Mech leží po pádu.' : fallenMessage());
   rt.refreshOverlays();
 }

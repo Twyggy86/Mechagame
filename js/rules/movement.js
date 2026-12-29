@@ -1,7 +1,7 @@
-import { JUMP_RANGE, MAX_CLIMB, MODES, TERRAIN, WALK_MP } from '../data/rules.js';
+import { JUMP_RANGE, MAX_CLIMB, MODES, TERRAIN, TURN_BP, WALK_MP } from '../data/rules.js';
 import { DIRS, dirAngle, dirBetween, hexDist, hexToWorld, key, nearestDir } from '../core/hex.js';
 import { rt } from '../core/runtime.js';
-import { S, budget, remaining } from '../core/state.js';
+import { S, budget, remaining, turnSteps } from '../core/state.js';
 import { H, hexes, passable } from '../core/world.js';
 import { testKind } from '../core/world.js';
 
@@ -108,7 +108,9 @@ export function planRouteCut(dest) {
 
 export function routeCostSoFar() { return planRouteCut(null).cost; }
 
-// final leg facing after a planned route (run: last step direction; jump: toward landing; walk with hold: unchanged)
+// Facing after the path itself, before any paid final turn.
+// Walk forward: last step direction, free. Hold facing: unchanged, free.
+// Run: last step, locked. Jump: landing faces the jump direction; a later paid turn is allowed.
 export function plannedFinalFacing(route) {
   const en = route.entries;
   if (!en || !en.length) return S.facing;
@@ -122,11 +124,34 @@ export function plannedFinalFacing(route) {
   return d >= 0 ? d : S.facing;
 }
 
+export function facingTurnCost(fromFacing, toFacing) {
+  if (S.lockedMode === 'run') return toFacing === fromFacing ? 0 : Infinity;
+  return turnSteps(fromFacing, toFacing) * TURN_BP;
+}
+
+// Path cost plus a paid final facing, if the player picked one different from the free arrival facing.
+export function routeTotalCost(route) {
+  if (!route || !route.ok) return Infinity;
+  let cost = route.cost;
+  if (S.endFacing != null && S.mode !== 'run') {
+    const base = plannedFinalFacing(route);
+    const extra = facingTurnCost(base, S.endFacing);
+    if (!isFinite(extra)) return Infinity;
+    cost += extra;
+  }
+  return cost;
+}
+
 // reachable from last waypoint with remaining MP
 export function computeReach() {
   rt.reach = new Map();
   const origin = S.waypoints.length ? S.waypoints[S.waypoints.length - 1] : H(S.pos.q, S.pos.r);
-  const left = remaining() - routeCostSoFar();
+  let left = remaining() - routeCostSoFar();
+  if (S.preview && S.endFacing != null && S.lockedMode !== 'run') {
+    const route = planRouteCut(S.preview);
+    const extra = facingTurnCost(plannedFinalFacing(route), S.endFacing);
+    if (isFinite(extra)) left -= extra;
+  }
   if (S.shutdown || S.busy || S.fallen) return;
   if (S.mode === 'jump') {
     for (const h of hexes.values()) {

@@ -11,6 +11,7 @@ import { poseMech } from './anim/pose.js';
 import { updateTwist } from './anim/twist.js';
 import { updateDust, updateGlass, updateSmoke } from './anim/smoke.js';
 import { centerOnMech, placeCamera, resize } from './render/camera.js';
+import { updateReachPulse } from './render/overlays.js';
 import { addTestHexMarkers } from './render/labels.js';
 import { buildMapMeshes } from './render/map.js';
 import { applyMechScale, placeMechAtStart } from './render/mech.js';
@@ -58,6 +59,7 @@ function animate() {
   updateSmoke(dt, t);
   updateDust(dt);
   updateGlass();
+  updateReachPulse(t);
   placeCamera();
   rt.renderer.render(rt.scene, rt.camera);
 }
@@ -90,6 +92,9 @@ window.__proto = {
       damage: S.damage, fallPose: rt.fallPose, crouchPose: rt.crouchPose, shuffleActive: rt.shuffleActive, rootRot: [rt.mech.root.rotation.x, rt.mech.root.rotation.y, rt.mech.root.rotation.z],
       torsoTwist: rt.mech.torso.rotation.y, twistVis: rt.twistVis, slipPhase: rt.slipPhase, slipDrop: rt.slipDrop, animType: rt.anims.length ? rt.anims[0].type : null,
       mechScale: MECH_SCALE, rootScale: rt.mech.root.scale.x, moveSpeed: MOVE_SPEED,
+      manualShut: S.manualShut, restartPenalty: S.restartPenalty, endFacing: S.endFacing,
+      outlineCount: rt.reachOutline ? rt.reachOutline.children.length : 0,
+      stripeCount: [...rt.hexViews.values()].filter(v => v.stripes && v.stripes.visible).length,
       feet: rt.mech.legs.map((L, i) => { const p = new THREE.Vector3(); L.ankle.getWorldPosition(p); return { p: p.toArray(), ctl: rt.footCtl[i] ? rt.footCtl[i].pos.toArray() : null }; }),
       hud: { acc: document.getElementById('acc').textContent, def: document.getElementById('def').textContent, lock: document.getElementById('modelock').textContent },
       buttons: Object.fromEntries(['walk','run','jump'].map(mo => [mo, document.querySelector('[data-mode=' + mo + ']').disabled]).concat([['facing', document.getElementById('facing').disabled], ['hold', document.getElementById('hold').disabled], ['stand', document.getElementById('stand').disabled], ['standVisible', !document.getElementById('stand').hidden]])),

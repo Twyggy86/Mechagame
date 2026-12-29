@@ -4,7 +4,7 @@ import { S, canAct, facingLocked } from '../core/state.js';
 import { centerOnMech, panBy, pick, rotateAroundMech, setZoom } from '../render/camera.js';
 import { standUp } from '../rules/falls.js';
 import { applyMechScale } from '../render/mech.js';
-import { addWaypoint, cancelRoute, confirmMove, handleTap, newTurn, switchKind } from './actions.js';
+import { addWaypoint, cancelRoute, confirmMove, handleTap, newTurn, restartReactor, shutReactor, stayShut, switchKind } from './actions.js';
 
 const $ = id => document.getElementById(id);
 
@@ -62,7 +62,7 @@ export function bindInput() {
   canvas.addEventListener('pointerleave', () => { if (S.hover) { S.hover = null; rt.refreshOverlays(); } });
 
   document.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => {
-    if (S.busy || !canAct()) return;
+    if (S.busy || (!canAct() && !(S.manualShut && !S.fallen))) return;
     if (S.lockedMode) { S.log = 'Režim je zamčen do konce tahu (' + MODES[S.lockedMode].name.toLowerCase() + '). Změnit ho lze až v novém tahu.'; rt.refreshOverlays(); return; }
     S.mode = b.dataset.mode; S.preview = null; S.waypoints = [];
     S.log = S.mode === 'jump' ? 'Skok: vyber hex do vzdálenosti 3, i přes překážky a útesy. Teplo +10 % za hex.' : MODES[S.mode].name + ': ' + MODES[S.mode].mp + ' BP, teplo +' + MODES[S.mode].heat + ' % za každý BP.';
@@ -84,6 +84,9 @@ export function bindInput() {
     rt.refreshOverlays();
   });
   $('stand').addEventListener('click', standUp);
+  $('shut').addEventListener('click', shutReactor);
+  $('restart').addEventListener('click', restartReactor);
+  $('stayoff').addEventListener('click', stayShut);
   $('camL').addEventListener('click', () => { rotateAroundMech(-Math.PI / 3); });
   $('camR').addEventListener('click', () => { rotateAroundMech(Math.PI / 3); });
   const scale = $('scale');

@@ -48,4 +48,7 @@ export const rt = {
   raycaster: new THREE.Raycaster(),
   refreshOverlays: null,
   pendingScale: null,
+  pendingEndFacing: null,
+  reachOutline: null,
+  pulseRing: null,
 };

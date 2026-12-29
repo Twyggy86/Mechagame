@@ -23,7 +23,13 @@ export const HEAT_MAX = 100;
 export const HEAT_WARN = 80;       // above this, accuracy drops and risk rises
 export const COOL_BASE = 20;       // % cooled at the start of a new turn
 export const COOL_WATER = 10;      // extra cooling when standing in shallow water
+export const COOL_MANUAL = 45;     // cooling after a voluntary reactor shutdown
+export const COOL_MANUAL_WATER = 60; // manual shutdown cooling in shallow water
 export const STAND_HEAT = 5;       // heat added when standing up after a fall
+export const RESTART_BP = 2;       // BP to restart the reactor after a manual shutdown
+export const RESTART_ACC = 10;     // extra accuracy penalty % on the restart turn
+export const MANUAL_VULN = 25;     // info only: enemies +25 % to hit a shut-down mech
+export const TURN_BP = 1;          // BP per 60° when the legs do not follow the last step
 
 export const RISK_OVERHEAT = 10;   // extra risk % when heat > HEAT_WARN
 export const RISK_LIGHT = 3;       // light mech subtracts this from risk
@@ -36,6 +42,14 @@ export const JUMP_RISK = { forest: 5, rubble: 10, water: 15 };
 export const ACC_WALK = '−10 %';
 export const ACC_RUN_JUMP = '−30 %';
 export const ACC_NONE = '0 %';
+
+// Reach highlight. Tuned to contrast olive and brown terrain.
+export const REACH_WALK = 0x3ee6ff;
+export const REACH_RUN = 0xffb020;
+export const REACH_JUMP = 0xc77dff;
+export const REACH_FILL = 0.30;
+export const REACH_DIM = 0.62;     // unreachable hex colour multiplier while a reach set is shown
+export const RISK_STRIPE = 0xff6a3a;
 
 export const DEFENSE_HEXES_PER_BONUS = 2;
 
