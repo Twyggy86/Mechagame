@@ -1,1 +1,73 @@
 # Mechagame
+
+3D izometrická tahová příběhová Mecha-strategie pro mobilní zařízení. Tato verze je webový prototyp v Three.js: pohyb mechů po hexové mapě, teplo, uklouznutí, pády a vypnutí při přehřátí.
+
+## Jak hru otevřít
+
+Na GitHub Pages: [https://twyggy86.github.io/Mechagame/](https://twyggy86.github.io/Mechagame/)
+
+Lokálně stačí statický server z kořene repozitáře (moduly se z `file://` nenačtou):
+
+```bash
+python3 -m http.server 8080
+```
+
+Pak otevři [http://127.0.0.1:8080/](http://127.0.0.1:8080/).
+
+Three.js 0.188.0 je v repozitáři (`vendor/three/`), hra funguje i bez CDN. Není potřeba žádný build krok.
+
+## Testy
+
+Headless testy jsou v `tests/`. Potřebují běžící statický server, viz [tests/README.md](tests/README.md).
+
+## Známé chyby
+
+Tyto chyby jsou v původním prototypu a v tomto refaktoru zůstávají:
+
+1. Náhled dosažitelných hexů v aktuálním tahu se už nerozsvítí.
+2. Natočení trupu skáče, místo aby se plynule otáčelo.
+
+## Struktura souborů
+
+```
+index.html                      stránka, HUD a import mapa pro Three.js
+.nojekyll                       GitHub Pages servíruje soubory beze změny
+css/style.css                   vzhled HUD a rozložení pro mobil i desktop
+js/main.js                      smyčka, start scény a testovací API na window
+js/data/rules.js                laditelná čísla: BP, teplo, chlazení, rizika, přesnost
+js/data/mechs.js                parametry těžkého a lehkého mecha
+js/data/maps/test.js            terén, výšky, testovací hexy a startovní pozice
+js/core/hex.js                  hexová matematika a směry
+js/core/world.js                mapa v paměti, výška povrchu, testovací hexy
+js/core/state.js                stav partie
+js/core/runtime.js              sdílený běhový stav scény a animací
+js/rules/movement.js            ceny pohybu, hledání cesty, zámek režimu, natočení
+js/rules/heat.js                teplo, chlazení, vypnutí
+js/rules/falls.js               riziko, uklouznutí, pád, vstávání
+js/models/parts.js              skládání dílů modelu
+js/models/legs.js               dvoukostičková IK ptačí nohy
+js/models/heavy.js              model těžkého mecha
+js/models/light.js              model lehkého mecha
+js/models/index.js              reexport modelů
+js/anim/feet.js                 pokládání chodidel a přešlapování
+js/anim/queue.js                fronta animací: chůze, couvání, úkroky, skok, pád
+js/anim/pose.js                 póza mecha, chůze a leh po pádu
+js/anim/smoke.js                kouř při vypnutí a prach při pádu
+js/render/scene.js              renderer, světla, kamera jako objekt scény
+js/render/camera.js             izometrická kamera, posun, zoom, výběr hexu
+js/render/map.js                vykreslení hexů a dekorací
+js/render/mech.js               nasazení modelu a trysek
+js/render/labels.js             popisky testovacích hexů
+js/render/overlays.js           dosah, trasa, riziko a šipky natočení
+js/ui/hud.js                    horní lišta, info panel a tlačítka
+js/ui/actions.js                potvrzení trasy, nový tah, natočení
+js/ui/input.js                  myš, dotyk, klávesnice a ovládací prvky
+vendor/three/three.module.js    Three.js 0.188.0, modulární build
+vendor/three/three.core.js      jádro Three.js, které modulární build načítá
+vendor/three/addons/utils/BufferGeometryUtils.js   slučování geometrií modelů
+vendor/three/LICENSE            licence Three.js (MIT)
+tests/drive.cjs                 společné ovládání headless Chrome
+tests/test-walkrun.cjs          test chůze, běhu, pádů a HUD
+tests/test-shutdown-fix.cjs     test tepla, vypnutí a znovuzapnutí
+tests/README.md                 jak testy spustit
+```

@@ -1,0 +1,8 @@
+{
+  "name": "mechagame-tests",
+  "private": true,
+  "description": "Headless Chrome tests for the Mechagame movement prototype",
+  "dependencies": {
+    "puppeteer-core": "^24.0.0"
+  }
+}

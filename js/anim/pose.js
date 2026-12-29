@@ -1,0 +1,118 @@
+import * as THREE from 'three';
+import { MECH } from '../data/mechs.js';
+import { shortAngle } from '../core/hex.js';
+import { rt } from '../core/runtime.js';
+import { S } from '../core/state.js';
+import { groundAt } from '../core/world.js';
+import { poseLegWorld } from '../models/legs.js';
+import { smooth } from './feet.js';
+
+const _v = new THREE.Vector3();
+const fallOffset = new THREE.Vector3();
+
+export function poseMech(t, dt) {
+  const m = rt.mech;
+  m.root.rotation.order = 'YXZ';
+  // fallen: lie on the side; keep the body near the hex centre by shifting the root
+  const fp = smooth(THREE.MathUtils.clamp(rt.fallPose, 0, 1));
+  const roll = fp * 1.42 * S.fallSide;
+  m.root.rotation.z = roll;
+  m.root.rotation.x = fp * 0.12;
+  // pelvis local (0, py, 0) after roll z: x' = -py sin(roll). Shift root so it stays centred.
+  const py = m.pelvisY;
+  const shiftLocal = py * Math.sin(roll) * 0.8;
+  const yaw = m.root.rotation.y;
+  m.root.position.x += 0; // offsets applied via a child-free root shift below
+  // apply horizontal shift in root frame (x axis rotated by yaw)
+  if (!m.root.userData.basePos) m.root.userData.basePos = new THREE.Vector3();
+  // root.position is set by animations; store base and add shift each frame without accumulating
+  const bp = m.root.userData.basePos;
+  if (!m.root.userData.shifted) bp.copy(m.root.position);
+  else bp.copy(m.root.position).sub(fallOffset);
+  fallOffset.set(Math.cos(yaw) * shiftLocal, -fp * 0.15, -Math.sin(yaw) * shiftLocal);
+  m.root.position.copy(bp).add(fallOffset);
+  m.root.userData.shifted = true;
+
+  m.pelvis.position.y = m.pelvisY;
+  m.pelvis.position.x = 0;
+  m.pelvis.position.z = 0;
+  m.pelvis.rotation.set(0, 0, 0);
+  m.torso.rotation.set(0, S.twist, 0);
+  for (const L of m.legs) { L.hip.rotation.set(0, 0, 0); L.knee.rotation.set(0, 0, 0); L.ankle.rotation.set(0, 0, 0); }
+  for (const s of [-1, 1]) m.arms[s].rotation.set(0, 0, 0);
+
+  const spec = MECH[m.kind];
+  const stride = spec.stride;
+  const cyc = stride * 2; // distance per full gait cycle
+  const ph = (rt.gaitDist / cyc) * Math.PI * 2 + spec.gaitPhase;
+  const controlled = !!(rt.footCtl[0] || rt.footCtl[1]);
+  const w = controlled ? 0 : rt.walkWeight;
+  const b = Math.sin(t * 1.6);
+  m.pelvis.position.y += b * 0.03 * (1 - w) + (-0.045 - 0.035 * Math.cos(2 * ph)) * w;
+  m.pelvis.position.x = 0.045 * Math.sin(ph) * w;
+  m.torso.rotation.y += Math.sin(ph) * 0.06 * w;
+  for (const s of [-1, 1]) m.arms[s].rotation.x = Math.sin(t * 1.6 + 0.8) * 0.03 * (1 - w) + Math.sin(ph + (s > 0 ? 0 : Math.PI)) * 0.1 * w;
+  if (rt.jumpLift > 0) { m.pelvis.position.y += 0.1 * rt.jumpLift; }
+  // shuffle: slight bob
+  if (controlled && rt.shuffleActive) m.pelvis.position.y -= 0.05;
+  m.pelvis.rotation.z += rt.sway.roll;
+  m.torso.rotation.z += rt.sway.roll * 0.8;
+  m.torso.rotation.x += rt.sway.pitch;
+  // overheat shutdown: crouch down in the legs, torso pitches ~30 deg forward (not while lying after a fall)
+  const crouch = Math.max(S.fallen || rt.fallPose > 0.01 ? 0 : rt.shutPose, rt.crouchPose);
+  if (crouch > 0.001) {
+    const e = crouch * crouch * (3 - 2 * crouch);
+    m.pelvis.position.y -= e * spec.crouchDrop;
+    m.pelvis.position.z -= e * 0.12;
+    m.torso.rotation.x += e * 0.52;
+    for (const sd of [-1, 1]) m.arms[sd].rotation.x += e * 0.25;
+  }
+  if (fp > 0.001) {
+    // lying: arms relaxed
+    for (const sd of [-1, 1]) m.arms[sd].rotation.x -= fp * 0.3;
+  }
+  m.root.updateMatrixWorld(true);
+
+  m.legs.forEach((L, idx) => {
+    const side = L.side;
+    // rest ankle in world
+    const rest = new THREE.Vector3();
+    _v.set(L.hip.position.x, 0, L.A[1]);
+    m.root.localToWorld(rest.copy(_v));
+    const groundRest = groundAt(rest.x, rest.z);
+    rest.y = groundRest + L.ankleH;
+
+    let target = rest.clone();
+    let pitch = 0, footYaw = 0;
+    const fc = rt.footCtl[idx];
+    if (fc && fp < 0.01) {
+      target = fc.pos.clone();
+      pitch = fc.pitch || 0;
+      footYaw = shortAngle(fc.yaw - m.root.rotation.y);
+    } else if (rt.jumpLift > 0) {
+      target.y += 0.35 * rt.jumpLift;
+      const back = new THREE.Vector3(0, 0, -0.25 * rt.jumpLift).applyQuaternion(m.root.quaternion);
+      target.add(back);
+    } else if (w > 0.001) {
+      const u = (((ph + (side > 0 ? Math.PI : 0)) / (Math.PI * 2)) % 1 + 1) % 1;
+      const amp = stride / 2;
+      const fwd = rt.gaitAxis;
+      let dz, lift = 0;
+      if (u < 0.5) {
+        dz = amp * (1 - 4 * u); // stance: foot moves back along the travel axis with ground speed
+      } else {
+        const q = (u - 0.5) / 0.5;
+        const sm = q * q * (3 - 2 * q);
+        dz = -amp + 2 * amp * sm;
+        const s2 = Math.sin(Math.PI * q);
+        lift = spec.stepLift * s2 * s2;
+        pitch = -0.18 * Math.sin(2 * Math.PI * q) * s2 * s2;
+      }
+      const gait = rest.clone().addScaledVector(fwd, dz);
+      gait.y = groundAt(gait.x, gait.z) + L.ankleH + lift;
+      target = rest.clone().lerp(gait, w);
+      pitch *= w;
+    }
+    poseLegWorld(L, target, pitch, footYaw);
+  });
+}
