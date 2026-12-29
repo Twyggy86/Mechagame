@@ -61,6 +61,7 @@
     <span><i class="stripe"></i>nebezpečí</span>
     <span><i style="background:#9fffe0"></i>konečné natočení</span>
     <span>Otočení nohou mimo směr kroku: 1 BP za 60°. Šipka ukazuje cenu.</span>
+    <span>Kulhání: jen chůze, polovina BP, vyšší riziko. Zatáčky jdou po oblouku.</span>
   </div>
 </div>
 <div id="settingsPop" class="panel pop" hidden>
@@ -78,6 +79,11 @@
     <label class="lbl" for="speed">Rychlost pohybu</label>
     <input id="speed" type="range" min="0.25" max="1" step="0.05" value="0.75">
     <b id="speedv">0,75</b>
+  </div>
+  <div class="row"><span class="lbl">Poškozená noha</span>
+    <button data-limp="none" class="on">žádná</button>
+    <button data-limp="left">levá</button>
+    <button data-limp="right">pravá</button>
   </div>
 </div>
 <div id="hint">Klepni na hex = náhled trasy · druhé klepnutí = pohyb · Shift+klepnutí = průchozí bod · tažení = posun · kolečko = zoom</div>

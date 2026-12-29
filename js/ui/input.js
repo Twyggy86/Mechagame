@@ -1,4 +1,4 @@
-import { MODES, setMoveSpeedValue } from '../data/rules.js';
+import { LIMP_THRESHOLD, LIMP_TEST_DMG, MODES, setMoveSpeedValue } from '../data/rules.js';
 import { rt } from '../core/runtime.js';
 import { S, canAct, facingLocked } from '../core/state.js';
 import { centerOnMech, panBy, pick, rotateAroundMech, setZoom } from '../render/camera.js';
@@ -64,11 +64,26 @@ export function bindInput() {
   document.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => {
     if (S.busy || (!canAct() && !(S.manualShut && !S.fallen))) return;
     if (S.lockedMode) { S.log = 'Režim je zamčen do konce tahu (' + MODES[S.lockedMode].name.toLowerCase() + '). Změnit ho lze až v novém tahu.'; rt.refreshOverlays(); return; }
+    if (S.legDmg.some(d => d >= LIMP_THRESHOLD && d < 100) && b.dataset.mode !== 'walk') {
+      S.log = 'Při kulhání nelze běžet ani skákat. Zůstává jen chůze.';
+      rt.refreshOverlays();
+      return;
+    }
     S.mode = b.dataset.mode; S.preview = null; S.waypoints = [];
     S.log = S.mode === 'jump' ? 'Skok: vyber hex do vzdálenosti 3, i přes překážky a útesy. Teplo +10 % za hex.' : MODES[S.mode].name + ': ' + MODES[S.mode].mp + ' BP, teplo +' + MODES[S.mode].heat + ' % za každý BP.';
     rt.refreshOverlays();
   }));
   document.querySelectorAll('[data-kind]').forEach(b => b.addEventListener('click', () => switchKind(b.dataset.kind)));
+  document.querySelectorAll('[data-limp]').forEach(b => b.addEventListener('click', () => {
+    const which = b.dataset.limp;
+    S.legDmg = [0, 0];
+    if (which === 'left') S.legDmg[0] = LIMP_TEST_DMG;
+    if (which === 'right') S.legDmg[1] = LIMP_TEST_DMG;
+    if (S.legDmg.some(d => d >= LIMP_THRESHOLD) && !S.lockedMode) S.mode = 'walk';
+    S.preview = null;
+    S.log = which === 'none' ? 'Nohy jsou v pořádku.' : 'Poškozená ' + (which === 'left' ? 'levá' : 'pravá') + ' noha (' + LIMP_TEST_DMG + ' %). Jen chůze, BP napůl.';
+    rt.refreshOverlays();
+  }));
   $('go').addEventListener('click', confirmMove);
   $('wp').addEventListener('click', addWaypoint);
   $('cancel').addEventListener('click', cancelRoute);

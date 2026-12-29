@@ -1,7 +1,7 @@
 import { MODES, RESTART_BP, TURN_BP } from '../data/rules.js';
 import { dirAngle, dirBetween, hexDist, hexToWorld, key, nearestDir, shortAngle } from '../core/hex.js';
 import { rt } from '../core/runtime.js';
-import { S, canAct, facingLocked, remaining, turnSteps } from '../core/state.js';
+import { S, budget, canAct, facingLocked, remaining, turnSteps } from '../core/state.js';
 import { H, topY } from '../core/world.js';
 import { TERRAIN } from '../data/rules.js';
 import { facingTurnCost, planRouteCut, plannedFinalFacing, routeTotalCost } from '../rules/movement.js';
@@ -48,7 +48,7 @@ export function addWaypoint() {
 }
 
 function remainingSafe() {
-  return Math.max(0, MODES[S.mode].mp - S.spent);
+  return Math.max(0, budget() - S.spent);
 }
 
 export function cancelRoute() { if (!canAct()) return; S.preview = null; S.waypoints = []; S.log = 'Trasa zrušena.'; rt.refreshOverlays(); }
@@ -129,6 +129,7 @@ export function confirmMove() {
   const mode = S.mode;
   const hold = mode === 'walk' && S.holdFacing;
   rt.moveCtx = { mode, cost: 0, heatAdd: 0, hexes: 0, stopped: null, last: null };
+  rt.lastStep = null;
   for (const en of route.entries) {
     if (en.jump) {
       const pa = hexToWorld(en.from.q, en.from.r), pb = hexToWorld(en.to.q, en.to.r);
@@ -136,7 +137,7 @@ export function confirmMove() {
       queueTurn(ang, nearestDir(ang), false);
       rt.anims.push({ type: 'jump', a: en.from, b: en.to, t: 0, dur: 0.9 + hexDist(en.from, en.to) * 0.25 });
     } else {
-      if (!hold) queueTurn(dirAngle(en.dir ?? dirBetween(en.from, en.to)), dirBetween(en.from, en.to), false);
+      // Path facing follows the step. A direction change is drawn as an arc, not a stop-and-turn.
       rt.anims.push({ type: 'step', a: en.from, b: en.to, t: 0, dir: dirBetween(en.from, en.to), run: mode === 'run', hold });
     }
     rt.anims.push({ type: 'arrive', en, mode });

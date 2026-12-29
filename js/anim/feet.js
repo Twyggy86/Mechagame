@@ -2,6 +2,14 @@ import * as THREE from 'three';
 import { MECH_SCALE, mechTime } from '../data/rules.js';
 import { shortAngle } from '../core/hex.js';
 import { rt } from '../core/runtime.js';
+import { S } from '../core/state.js';
+import { LIMP_THRESHOLD } from '../data/rules.js';
+
+function Sleg(idx) {
+  const side = rt.mech.legs[idx].side;
+  const d = S.legDmg[side < 0 ? 0 : 1];
+  return d >= LIMP_THRESHOLD && d < 100;
+}
 import { groundAt } from '../core/world.js';
 
 export const smooth = u => u * u * (3 - 2 * u);
@@ -60,7 +68,8 @@ export function updateShuffle(a, u) {
       const sq = smooth(q);
       f.pos.copy(st.start).lerp(st.land, sq);
       const lift = Math.sin(Math.PI * q);
-      f.pos.y = st.start.y + (st.land.y - st.start.y) * sq + 0.26 * MECH_SCALE * lift * lift;
+      const dmg = Sleg(st.leg);
+      f.pos.y = st.start.y + (st.land.y - st.start.y) * sq + (dmg ? 0 : 0.26 * MECH_SCALE * lift * lift);
       f.yaw = st.startYaw + shortAngle(st.landYaw - st.startYaw) * sq;
       f.pitch = -0.12 * Math.sin(Math.PI * q);
     }

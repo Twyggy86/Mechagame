@@ -51,4 +51,10 @@ export const rt = {
   pendingEndFacing: null,
   reachOutline: null,
   pulseRing: null,
+  armLag: 0,
+  camShake: 0,
+  lastContact: -1,
+  landLeg: 0,
+  turnLean: 0,
+  slipBlend: 0,
 };

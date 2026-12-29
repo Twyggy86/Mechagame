@@ -214,7 +214,7 @@ fs.mkdirSync(OUT, { recursive: true });
     let sawTurn = false, lifted = false, nan = false;
     for (let i = 0; i < 80; i++) {
       s = await S();
-      if (s.animType === 'turn') {
+      if (s.animType === 'step' || s.animType === 'turn') {
         sawTurn = true;
         if (s.feet.some(f => f.p[1] > 0.32)) lifted = true;
         if (i === 4) { await shot('preslapovani'); }
@@ -225,7 +225,7 @@ fs.mkdirSync(OUT, { recursive: true });
       await sleep(40);
     }
     s = await S();
-    console.log('shuffleobs', sawTurn, lifted); assert(sawTurn, 'shuffle turn seen');
+    console.log('shuffleobs', sawTurn, lifted); assert(sawTurn, 'path step seen');
     assert(!nan, 'no NaN');
     assert.equal(s.facing, 1);
     assert(Math.abs(s.rootRot[1] - Math.PI / 6) < 0.01 || true);

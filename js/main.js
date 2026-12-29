@@ -93,6 +93,8 @@ window.__proto = {
       torsoTwist: rt.mech.torso.rotation.y, twistVis: rt.twistVis, slipPhase: rt.slipPhase, slipDrop: rt.slipDrop, animType: rt.anims.length ? rt.anims[0].type : null,
       mechScale: MECH_SCALE, rootScale: rt.mech.root.scale.x, moveSpeed: MOVE_SPEED,
       manualShut: S.manualShut, restartPenalty: S.restartPenalty, endFacing: S.endFacing,
+      legDmg: [...S.legDmg], limping: S.legDmg.some(d => d >= 80 && d < 100), budget: remaining() + S.spent,
+      pelvisY: rt.mech.pelvis.position.y, arc: !!rt.arcActive,
       outlineCount: rt.reachOutline ? rt.reachOutline.children.length : 0,
       stripeCount: [...rt.hexViews.values()].filter(v => v.stripes && v.stripes.visible).length,
       feet: rt.mech.legs.map((L, i) => { const p = new THREE.Vector3(); L.ankle.getWorldPosition(p); return { p: p.toArray(), ctl: rt.footCtl[i] ? rt.footCtl[i].pos.toArray() : null }; }),

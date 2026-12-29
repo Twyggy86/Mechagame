@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { MECH_SCALE, MODES, TURN_BP, mechTempo, mechTime } from '../data/rules.js';
+import { ARC_HALF, BOB, MECH_SCALE, MODES, TURN_BP, mechTempo, mechTime } from '../data/rules.js';
 import { turnSteps } from '../core/state.js';
 import { addHeat } from '../rules/heat.js';
 import { DIR_NAMES, dirAngle, hexDist, hexToWorld, shortAngle } from '../core/hex.js';
@@ -71,20 +71,64 @@ export function updateAnim(dt) {
     if (a.t === 0) {
       a.yaw = a.hold ? dirAngle(S.facing) : dirAngle(a.dir);
       a.axis = new THREE.Vector3(pb.x - pa.x, 0, pb.z - pa.z).normalize();
+      const prev = rt.lastStep;
+      a.prevDir = prev ? prev.dir : null;
+      a.prevCenter = prev ? hexToWorld(prev.a.q, prev.a.r) : null;
+      rt.lastStep = a;
     }
     a.t += dt * speed / len;
     const u = Math.min(1, a.t);
-    const x = pa.x + (pb.x - pa.x) * u, z = pa.z + (pb.z - pa.z) * u;
+    const next = rt.anims.find((an, i) => i > 0 && an.type === 'step');
+    const prevStep = a.prevDir;
+    let x = pa.x + (pb.x - pa.x) * u, z = pa.z + (pb.z - pa.z) * u;
+    let yaw = a.yaw;
+    rt.arcActive = false;
+    rt.arcSide = 0;
+    const half = ARC_HALF;
+    if (next && next.dir !== a.dir && u > 1 - half) {
+      const pc = hexToWorld(next.b.q, next.b.r);
+      const q = (u - (1 - half)) / half; // 0..1 over the first half of the arc, ends at the turn hex
+      const p0 = { x: pa.x + (pb.x - pa.x) * (1 - half), z: pa.z + (pb.z - pa.z) * (1 - half) };
+      const p2 = { x: pb.x + (pc.x - pb.x) * half, z: pb.z + (pc.z - pb.z) * half };
+      const s = q * 0.5;
+      x = (1 - s) * (1 - s) * p0.x + 2 * (1 - s) * s * pb.x + s * s * p2.x;
+      z = (1 - s) * (1 - s) * p0.z + 2 * (1 - s) * s * pb.z + s * s * p2.z;
+      const yaw1 = next.hold ? a.yaw : dirAngle(next.dir);
+      yaw = a.yaw + shortAngle(yaw1 - a.yaw) * smooth(q * 0.5);
+      rt.arcActive = true;
+      rt.arcSide = shortAngle(yaw1 - a.yaw) > 0 ? 1 : -1;
+    } else if (prevStep != null && prevStep !== a.dir && u < half) {
+      const q = u / half;
+      const p0 = { x: pa.x - (pb.x - pa.x) * 0, z: pa.z };
+      // second half of the arc: from the turn hex toward the next midpoint
+      const p2 = { x: pa.x + (pb.x - pa.x) * half, z: pa.z + (pb.z - pa.z) * half };
+      const s = 0.5 + q * 0.5;
+      const prevC = a.prevCenter || pa;
+      const start = { x: prevC.x + (pa.x - prevC.x) * (1 - half), z: prevC.z + (pa.z - prevC.z) * (1 - half) };
+      x = (1 - s) * (1 - s) * start.x + 2 * (1 - s) * s * pa.x + s * s * p2.x;
+      z = (1 - s) * (1 - s) * start.z + 2 * (1 - s) * s * pa.z + s * s * p2.z;
+      yaw = a.yaw;
+      rt.arcActive = true;
+      rt.arcSide = shortAngle(a.yaw - dirAngle(prevStep)) > 0 ? 1 : -1;
+    }
     const e = smooth(u);
     const y = topY(a.a) + (topY(a.b) - topY(a.a)) * e;
     const prev = rt.mech.root.position.clone();
     rt.mech.root.position.set(x, y, z);
     rt.gaitDist += Math.hypot(x - prev.x, z - prev.z);
-    rt.mech.root.rotation.y = a.yaw;
+    if (!a.hold) {
+      rt.mech.root.rotation.y = yaw;
+      S.facing = a.dir;
+    } else rt.mech.root.rotation.y = a.yaw;
     rt.gaitAxis.copy(a.axis);
-    if (!a.hold) S.facing = a.dir;
+    rt.gaitRun = !!a.run;
+    rt.gaitBack = !!a.hold;
+    const bob = BOB[rt.mech.kind];
+    const wantLean = rt.arcActive ? (a.run ? bob.leanRun : a.hold ? bob.leanBack : bob.leanWalk) * (rt.arcSide || 1) : 0;
+    rt.turnLean += (wantLean - rt.turnLean) * Math.min(1, dt * bob.leanRate);
     rt.walkWeight = Math.min(1, rt.walkWeight + dt * 5);
-    if (u >= 1) { rt.anims.shift(); }
+    if (u >= 1) { a.done = true; rt.anims.shift(); }
+    else if (a.t === 0) { /* yaw set above */ }
   } else if (a.type === 'arrive') {
     rt.anims.shift();
     onArrive(a);
@@ -107,7 +151,11 @@ export function updateAnim(dt) {
     // front split: one foot slides forward on the ground, hold, then step back together
     if (updateSlip(a, dt)) rt.anims.shift();
   } else if (a.type === 'fall') {
-    if (a.from === undefined) { a.from = rt.mech.root.rotation.y; a.delta = shortAngle(a.to - a.from); captureFeet(); spawnDust(10); }
+    if (a.from === undefined) {
+      a.from = rt.mech.root.rotation.y; a.delta = shortAngle(a.to - a.from);
+      rt.footCtl = [0, 1].map(i => { const p = new THREE.Vector3(); rt.mech.legs[i].ankle.getWorldPosition(p); return { pos: p, yaw: a.from, pitch: 0 }; });
+      spawnDust(10);
+    }
     a.t += dt;
     const u = Math.min(1, a.t / mechTime(a.dur));
     // accelerate as it topples

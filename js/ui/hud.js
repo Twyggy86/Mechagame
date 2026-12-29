@@ -1,4 +1,4 @@
-import { ACC_NONE, ACC_RUN_JUMP, ACC_WALK, COOL_MANUAL, COOL_MANUAL_WATER, DEFENSE_HEXES_PER_BONUS, HEAT_MAX, HEAT_WARN, MANUAL_VULN, MODES, RESTART_ACC, RESTART_BP, TERRAIN } from '../data/rules.js';
+import { ACC_NONE, ACC_RUN_JUMP, ACC_WALK, COOL_MANUAL, COOL_MANUAL_WATER, DEFENSE_HEXES_PER_BONUS, HEAT_MAX, HEAT_WARN, LIMP_DEFENSE_DIV, LIMP_THRESHOLD, MANUAL_VULN, MODES, RESTART_ACC, RESTART_BP, TERRAIN } from '../data/rules.js';
 import { canManualShutdown } from '../rules/heat.js';
 import { routeTotalCost } from '../rules/movement.js';
 import { DIR_NAMES, key } from '../core/hex.js';
@@ -33,7 +33,9 @@ export function updateHud(route) {
   if (S.restartPenalty) acc += RESTART_ACC;
   $('acc').textContent = acc ? '−' + acc + ' %' : ACC_NONE;
   const moved = S.manualShut ? 0 : S.hexesMoved;
-  $('def').textContent = '+' + Math.floor(moved / DEFENSE_HEXES_PER_BONUS) + ' (' + moved + ' hexů)';
+  let def = Math.floor(moved / DEFENSE_HEXES_PER_BONUS);
+  if (S.legDmg.some(d => d >= LIMP_THRESHOLD && d < 100)) def = Math.floor(def / LIMP_DEFENSE_DIV);
+  $('def').textContent = '+' + def + ' (' + moved + ' hexů)';
   $('dmg').textContent = String(S.damage);
   $('twistv').textContent = (S.twist > 0 ? '+' : '') + Math.round(S.twist * 180 / Math.PI) + '°';
 
@@ -55,6 +57,8 @@ export function updateHud(route) {
   sb.disabled = !S.fallen || S.shutdown || S.busy || remaining() < standCost();
   sb.textContent = 'Vstát (' + standCost() + ' BP, +5 % tepla)';
   document.querySelectorAll('[data-kind]').forEach(b => b.classList.toggle('on', b.dataset.kind === S.kind));
+  const limpSide = S.legDmg[0] >= LIMP_THRESHOLD ? 'left' : S.legDmg[1] >= LIMP_THRESHOLD ? 'right' : 'none';
+  document.querySelectorAll('[data-limp]').forEach(b => b.classList.toggle('on', b.dataset.limp === limpSide));
   $('facing').classList.toggle('on', S.facingMode);
 
   const info = $('info');
@@ -109,7 +113,13 @@ export function updateHud(route) {
   for (const id of ['tl', 'tc', 'tr']) $(id).disabled = S.shutdown;
   $('facing').disabled = S.shutdown || S.fallen || facingLocked();
   const modeOpen = canAct() || (S.manualShut && !S.lockedMode && !S.fallen);
-  document.querySelectorAll('[data-mode]').forEach(b => { b.disabled = !modeOpen || !!S.lockedMode; });
+  const limp = S.legDmg.some(d => d >= LIMP_THRESHOLD && d < 100);
+  document.querySelectorAll('[data-mode]').forEach(b => {
+    const blocked = limp && (b.dataset.mode === 'run' || b.dataset.mode === 'jump');
+    b.disabled = !modeOpen || !!S.lockedMode || blocked;
+    b.title = blocked ? 'Kulhání: jen chůze' : '';
+  });
+  if (limp && S.mode !== 'walk' && !S.lockedMode) S.mode = 'walk';
   info.innerHTML = html;
   info.style.top = '';
   $('tools').style.top = '';

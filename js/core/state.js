@@ -1,4 +1,4 @@
-import { MODES } from '../data/rules.js';
+import { LIMP_THRESHOLD, LIMP_WALK_DIV, MODES } from '../data/rules.js';
 import { START, START_FACING, START_LOG } from '../data/maps/test.js';
 
 export const S = {
@@ -25,7 +25,17 @@ export const S = {
   fallSide: 1,
   damage: 0,             // placeholder fall damage counter
   needStand: false,      // fell last turn, must stand up first
+  legDmg: [0, 0],        // left, right leg damage 0-100
 };
+
+export function limping() {
+  return S.legDmg.some(d => d >= LIMP_THRESHOLD && d < 100);
+}
+export function damagedLeg() {
+  if (S.legDmg[0] >= LIMP_THRESHOLD && S.legDmg[0] < 100) return 0;
+  if (S.legDmg[1] >= LIMP_THRESHOLD && S.legDmg[1] < 100) return 1;
+  return -1;
+}
 
 export const facingLocked = () => S.lockedMode === 'run';
 export const standCost = () => Math.ceil(MODES[S.fallMode].mp / 2);
@@ -34,5 +44,9 @@ export function turnSteps(from, to) {
   const d = Math.abs(to - from) % 6;
   return Math.min(d, 6 - d);
 }
-export const budget = () => MODES[S.mode].mp;
+export const budget = () => {
+  const mp = MODES[S.mode].mp;
+  if (S.mode === 'walk' && limping()) return Math.max(1, Math.floor(mp / LIMP_WALK_DIV));
+  return mp;
+};
 export const remaining = () => Math.max(0, budget() - S.spent);
