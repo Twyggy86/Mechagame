@@ -18,7 +18,7 @@
 <body>
 <div id="stage"><canvas id="c"></canvas></div>
 <div id="top" class="panel">
-  <h1>Mechagame · pohyb</h1>
+  <h1>Mechagame</h1>
   <div class="stat"><span>Tah</span><b id="turn">1</b></div>
   <div class="stat"><span>BP</span><b id="mp">4/4</b></div>
   <div class="stat"><span>Teplo</span><div id="heatwrap"><div id="heatbar"></div></div><b id="heatv">0 %</b></div>
@@ -30,48 +30,29 @@
   <div id="heatwarn"></div>
 </div>
 <div id="info" class="panel"></div>
-<div id="cam">
-  <button id="camL" title="Otočit kameru doleva">⟲</button>
-  <button id="camR" title="Otočit kameru doprava">⟳</button>
-  <button id="camC" title="Vycentrovat na mecha">Na mecha</button>
+<div id="tools">
+  <button id="camL" class="iconbtn" title="Otočit kameru doleva" aria-label="Otočit kameru doleva">⟲</button>
+  <button id="camR" class="iconbtn" title="Otočit kameru doprava" aria-label="Otočit kameru doprava">⟳</button>
+  <button id="camC" class="iconbtn" title="Vycentrovat na mecha" aria-label="Vycentrovat na mecha">◎</button>
+  <button id="modeBtn" class="iconbtn" title="Režim pohybu" aria-label="Režim pohybu" aria-expanded="false">
+    <span id="modePic" aria-hidden="true"></span>
+    <span id="modeLockBadge" hidden>🔒</span>
+  </button>
+  <button id="helpBtn" class="iconbtn" title="Nápověda k barvám polí" aria-label="Nápověda" aria-expanded="false">?</button>
+  <button id="gearBtn" class="iconbtn" title="Nastavení" aria-label="Nastavení" aria-expanded="false">⚙</button>
 </div>
-<div id="hint">Klepni na hex = náhled trasy · druhé klepnutí = pohyb · Shift+klepnutí = průchozí bod · tažení = posun · kolečko = zoom</div>
-<div id="ui" class="panel">
-  <div class="row"><span class="lbl">Mech</span>
-    <button data-kind="light">Lehký mech</button>
-    <button data-kind="heavy" class="on">Těžký mech</button>
-  </div>
-  <div class="row scale-row">
-    <label class="lbl" for="scale">Velikost mecha</label>
-    <input id="scale" type="range" min="0.5" max="1" step="0.05" value="0.75">
-    <b id="scalev">0,75</b>
-  </div>
-  <div class="row"><span class="lbl">Pohyb</span>
+<div id="modePop" class="panel pop" hidden>
+  <div class="pop-title">Pohyb</div>
+  <div class="row">
     <button data-mode="walk" class="on">Chůze 4</button>
     <button data-mode="run">Běh 6</button>
     <button data-mode="jump">Skok 3</button>
   </div>
-  <div class="row"><span class="lbl"></span><span id="modelock" class="note" style="display:none"></span></div>
-  <div class="row">
-    <button id="hold">Držet natočení (couvání): vyp.</button>
-  </div>
-  <div class="row" id="standrow">
-    <button id="stand" class="primary" style="display:none">Vstát</button>
-  </div>
-  <div class="row">
-    <button id="go" class="primary" disabled>Jít</button>
-    <button id="wp" disabled>Přidat průchozí bod</button>
-  </div>
-  <div class="row">
-    <button id="cancel" disabled>Zrušit trasu</button>
-    <button id="facing">Natočení</button>
-    <button id="next">Nový tah</button>
-  </div>
-  <div class="row"><span class="lbl">Trup</span>
-    <button id="tl">⟲ −60°</button>
-    <button id="tc"><span id="twistv">0°</span></button>
-    <button id="tr">+60° ⟳</button>
-  </div>
+  <div id="modelock" class="note" hidden>režim zamčen do konce tahu</div>
+  <button id="hold">Držet natočení (couvání): vyp.</button>
+</div>
+<div id="helpPop" class="panel pop" hidden>
+  <div class="pop-title">Barvy polí</div>
   <div class="legend">
     <span><i style="background:#4fd1ff"></i>dosah</span>
     <span><i style="background:#ffb13b"></i>jen během</span>
@@ -81,6 +62,41 @@
     <span><i style="background:#ffb020"></i>test: uklouznutí</span>
     <span><i style="background:#ff3b6b"></i>test: pád</span>
     <span><i style="background:#9fffe0"></i>konečné natočení</span>
+  </div>
+</div>
+<div id="settingsPop" class="panel pop" hidden>
+  <div class="pop-title">Nastavení</div>
+  <div class="row"><span class="lbl">Mech</span>
+    <button data-kind="light">Lehký mech</button>
+    <button data-kind="heavy" class="on">Těžký mech</button>
+  </div>
+  <div class="row scale-row">
+    <label class="lbl" for="scale">Velikost mecha</label>
+    <input id="scale" type="range" min="0.5" max="1" step="0.05" value="0.75">
+    <b id="scalev">0,75</b>
+  </div>
+  <div class="row scale-row">
+    <label class="lbl" for="speed">Rychlost pohybu</label>
+    <input id="speed" type="range" min="0.25" max="1" step="0.05" value="0.75">
+    <b id="speedv">0,75</b>
+  </div>
+</div>
+<div id="hint">Klepni na hex = náhled trasy · druhé klepnutí = pohyb · Shift+klepnutí = průchozí bod · tažení = posun · kolečko = zoom</div>
+<div id="ui" class="panel">
+  <div class="row" id="standrow">
+    <button id="stand" class="primary" hidden>Vstát</button>
+  </div>
+  <div class="row">
+    <button id="go" class="primary" disabled>Jít</button>
+    <button id="wp" disabled title="Přidat průchozí bod">Bod</button>
+    <button id="cancel" disabled>Zrušit</button>
+    <button id="facing">Natočení</button>
+    <button id="next">Nový tah</button>
+  </div>
+  <div class="row">
+    <button id="tl" title="Trup doleva">⟲ −60°</button>
+    <button id="tc" title="Trup rovně"><span id="twistv">0°</span></button>
+    <button id="tr" title="Trup doprava">+60° ⟳</button>
   </div>
 </div>
 <script type="module" src="js/main.js"></script>

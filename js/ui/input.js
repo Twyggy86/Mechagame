@@ -1,8 +1,7 @@
-import { MODES } from '../data/rules.js';
+import { MODES, setMoveSpeedValue } from '../data/rules.js';
 import { rt } from '../core/runtime.js';
 import { S, canAct, facingLocked } from '../core/state.js';
-import { panBy, pick, setZoom } from '../render/camera.js';
-import { centerOnMech } from '../render/camera.js';
+import { centerOnMech, panBy, pick, rotateAroundMech, setZoom } from '../render/camera.js';
 import { standUp } from '../rules/falls.js';
 import { applyMechScale } from '../render/mech.js';
 import { addWaypoint, cancelRoute, confirmMove, handleTap, newTurn, switchKind } from './actions.js';
@@ -18,14 +17,14 @@ function hoverAt(cx, cy) {
 export function bindInput() {
   const canvas = rt.canvas;
   const pointers = new Map();
-  let dragStart = null, dragged = false, lastPinch = 0, downShift = false;
+  let dragStart = null, dragged = false, lastPinch = 0, downShift = false, dismissTap = false;
   const THRESH = 9;
 
   canvas.addEventListener('contextmenu', e => e.preventDefault());
   canvas.addEventListener('pointerdown', e => {
     canvas.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, [e.clientX, e.clientY]);
-    if (pointers.size === 1) { dragStart = [e.clientX, e.clientY]; dragged = false; downShift = e.shiftKey; }
+    if (pointers.size === 1) { dragStart = [e.clientX, e.clientY]; dragged = false; downShift = e.shiftKey; dismissTap = popOpen(); }
     if (pointers.size === 2) { dragged = true; lastPinch = 0; }
   });
   canvas.addEventListener('pointermove', e => {
@@ -51,7 +50,10 @@ export function bindInput() {
     const wasTap = pointers.size === 1 && !dragged && dragStart;
     pointers.delete(e.pointerId);
     if (pointers.size < 2) lastPinch = 0;
-    if (wasTap && e.type === 'pointerup') handleTap(e.clientX, e.clientY, downShift, pick);
+    if (wasTap && e.type === 'pointerup') {
+      if (dismissTap) dismissTap = false;
+      else handleTap(e.clientX, e.clientY, downShift, pick);
+    }
     if (pointers.size === 0) dragStart = null;
   }
   canvas.addEventListener('pointerup', endPointer);
@@ -82,8 +84,8 @@ export function bindInput() {
     rt.refreshOverlays();
   });
   $('stand').addEventListener('click', standUp);
-  $('camL').addEventListener('click', () => { rt.cam.az -= Math.PI / 3; });
-  $('camR').addEventListener('click', () => { rt.cam.az += Math.PI / 3; });
+  $('camL').addEventListener('click', () => { rotateAroundMech(-Math.PI / 3); });
+  $('camR').addEventListener('click', () => { rotateAroundMech(Math.PI / 3); });
   const scale = $('scale');
   const scalev = $('scalev');
   const showScale = v => { scalev.textContent = Number(v).toFixed(2).replace('.', ','); };
@@ -93,9 +95,73 @@ export function bindInput() {
     if (S.busy) rt.pendingScale = Number(scale.value);
     else { rt.pendingScale = null; applyMechScale(scale.value); }
   });
+  const speed = $('speed');
+  const speedv = $('speedv');
+  const showSpeed = v => { speedv.textContent = Number(v).toFixed(2).replace('.', ','); };
+  showSpeed(speed.value);
+  speed.addEventListener('input', () => {
+    showSpeed(speed.value);
+    setMoveSpeedValue(speed.value);
+  });
   $('camC').addEventListener('click', () => { centerOnMech(); });
+  bindPops();
   window.addEventListener('keydown', e => {
     if (e.key === 'Escape') cancelRoute();
     if (e.key === 'Enter') confirmMove();
+    if (e.key === 'Escape') closePops();
   });
+}
+
+const POPS = [
+  ['modeBtn', 'modePop'],
+  ['helpBtn', 'helpPop'],
+  ['gearBtn', 'settingsPop'],
+];
+
+function popOpen() {
+  return POPS.some(([, pop]) => !$(pop).hidden);
+}
+
+function closePops() {
+  if (!popOpen()) return false;
+  for (const [btn, pop] of POPS) {
+    $(pop).hidden = true;
+    $(btn).setAttribute('aria-expanded', 'false');
+  }
+  return true;
+}
+
+function placePop(btn, pop) {
+  const r = btn.getBoundingClientRect();
+  const el = $(pop);
+  el.hidden = false;
+  const w = el.offsetWidth;
+  const h = el.offsetHeight;
+  let left = r.left - w - 8;
+  if (left < 6) left = 6;
+  let top = r.top;
+  if (top + h > innerHeight - 8) top = Math.max(6, innerHeight - h - 8);
+  el.style.left = left + 'px';
+  el.style.top = top + 'px';
+  el.style.right = 'auto';
+}
+
+function bindPops() {
+  for (const [btnId, popId] of POPS) {
+    $(btnId).addEventListener('click', e => {
+      e.stopPropagation();
+      const open = $(popId).hidden;
+      closePops();
+      if (open) {
+        $(btnId).setAttribute('aria-expanded', 'true');
+        placePop($(btnId), popId);
+      }
+    });
+  }
+  document.addEventListener('pointerdown', e => {
+    if (!popOpen()) return;
+    if (e.target.closest('.pop') || e.target.closest('#tools')) return;
+    closePops();
+  });
+  document.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => closePops()));
 }

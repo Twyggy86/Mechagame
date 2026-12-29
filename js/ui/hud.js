@@ -32,13 +32,19 @@ export function updateHud(route) {
 
   document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === S.mode));
   $('modelock').textContent = S.lockedMode ? 'režim zamčen do konce tahu' : '';
-  $('modelock').style.display = S.lockedMode ? '' : 'none';
+  $('modelock').hidden = !S.lockedMode;
+  const modeBtn = $('modeBtn');
+  modeBtn.classList.toggle('locked', !!S.lockedMode);
+  modeBtn.title = S.lockedMode ? 'Režim zamčen do konce tahu' : 'Režim pohybu';
+  $('modeLockBadge').hidden = !S.lockedMode;
+  const pic = $('modePic');
+  pic.className = S.mode;
   const hold = $('hold');
   hold.classList.toggle('on', S.holdFacing);
   hold.disabled = S.mode !== 'walk' || !canAct() || S.busy;
   hold.textContent = 'Držet natočení (couvání): ' + (S.holdFacing ? 'zap.' : 'vyp.');
   const sb = $('stand');
-  sb.style.display = S.fallen ? '' : 'none';
+  sb.hidden = !S.fallen;
   sb.disabled = !S.fallen || S.shutdown || S.busy || remaining() < standCost();
   sb.textContent = 'Vstát (' + standCost() + ' BP, +5 % tepla)';
   document.querySelectorAll('[data-kind]').forEach(b => b.classList.toggle('on', b.dataset.kind === S.kind));
@@ -97,11 +103,11 @@ export function updateHud(route) {
   document.querySelectorAll('[data-mode]').forEach(b => { b.disabled = !canAct() || !!S.lockedMode; });
   info.innerHTML = html;
   info.style.top = '';
-  $('cam').style.top = '';
+  $('tools').style.top = '';
   if (window.innerWidth < 800) {
     const top = ($('top').getBoundingClientRect().bottom + 8) + 'px';
     info.style.top = top;
-    $('cam').style.top = top;
+    $('tools').style.top = top;
   }
   $('go').style.display = '';
 }

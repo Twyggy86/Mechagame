@@ -18,6 +18,40 @@ fs.mkdirSync(OUT, { recursive: true });
     let s = await S();
     assert(Math.abs(s.mechScale - 0.75) < 0.001, 'default mech scale');
     assert(Math.abs(s.rootScale - 0.75) < 0.001, 'default root scale');
+    assert(Math.abs(s.moveSpeed - 0.75) < 0.001, 'default move speed');
+    const mechScreen = () => page.evaluate(() => {
+      const st = window.__proto.state();
+      return window.__proto.screenOf(st.pos.q, st.pos.r, 0.4);
+    });
+    const panMap = async () => {
+      const v = page.viewport();
+      const x0 = v.width * 0.42, y0 = v.height * 0.38;
+      if (mobile) {
+        const t = await page.touchscreen.touchStart(x0, y0);
+        await t.move(x0 + 70, y0 + 40);
+        await t.end();
+      } else {
+        await page.mouse.move(x0, y0); await page.mouse.down();
+        await page.mouse.move(x0 + 70, y0 + 40, { steps: 5 }); await page.mouse.up();
+      }
+      await sleep(200);
+    };
+    await panMap();
+    const beforeRot = await mechScreen();
+    await click(page, '#camR');
+    await sleep(200);
+    const afterRot = await mechScreen();
+    const rotDelta = Math.hypot(afterRot.x - beforeRot.x, afterRot.y - beforeRot.y);
+    assert(rotDelta < 4, 'rotation keeps mech screen position ' + rotDelta);
+    log('ROTATE ok', JSON.stringify({ rotDelta: +rotDelta.toFixed(2) }));
+    await click(page, '#camC');
+    const setSpeed = async (v) => {
+      await page.$eval('#speed', (el, value) => { el.value = String(value); el.dispatchEvent(new Event('input', { bubbles: true })); }, v);
+      await sleep(80);
+    };
+    await setSpeed(1);
+    s = await S();
+    assert(Math.abs(s.moveSpeed - 1) < 0.001, 'speed slider sets 1');
     const setScale = async (v) => {
       await page.$eval('#scale', (el, value) => { el.value = String(value); el.dispatchEvent(new Event('input', { bubbles: true })); }, v);
       await sleep(80);
@@ -33,6 +67,7 @@ fs.mkdirSync(OUT, { recursive: true });
     };
     const fast = await walkMs();
     await reload();
+    await setSpeed(1);
     await setScale(0.5);
     s = await S();
     assert(Math.abs(s.mechScale - 0.5) < 0.001 && Math.abs(s.rootScale - 0.5) < 0.001, 'slider sets scale 0.5');
@@ -40,6 +75,41 @@ fs.mkdirSync(OUT, { recursive: true });
     assert(slow > fast * 1.45, 'smaller mech walks slower ' + JSON.stringify({ fast, slow }));
     log('SCALE ok', JSON.stringify({ fast, slow, ratio: +(slow / fast).toFixed(2) }));
     await reload();
+    await setSpeed(1);
+    const speedFast = await walkMs();
+    await reload();
+    await setSpeed(0.5);
+    s = await S();
+    assert(Math.abs(s.moveSpeed - 0.5) < 0.001, 'speed slider sets 0.5');
+    const speedSlow = await walkMs();
+    assert(speedSlow > speedFast * 1.45, 'speed slider multiplies duration ' + JSON.stringify({ speedFast, speedSlow }));
+    log('SPEED ok', JSON.stringify({ speedFast, speedSlow, ratio: +(speedSlow / speedFast).toFixed(2) }));
+    await reload();
+    const popsClosed = () => page.evaluate(() => ['modePop', 'helpPop', 'settingsPop'].every(id => document.getElementById(id).hidden));
+    assert(await popsClosed(), 'menus start closed');
+    await click(page, '#modeBtn');
+    assert(await page.evaluate(() => !document.getElementById('modePop').hidden), 'mode menu opens');
+    await page.mouse.click(20, mobile ? 220 : 200);
+    await sleep(120);
+    assert(await popsClosed(), 'mode menu closes on outside tap');
+    await click(page, '#helpBtn');
+    assert(await page.evaluate(() => !document.getElementById('helpPop').hidden), 'help menu opens');
+    await page.mouse.click(20, mobile ? 220 : 200);
+    await sleep(120);
+    assert(await popsClosed(), 'help menu closes on outside tap');
+    await click(page, '#gearBtn');
+    assert(await page.evaluate(() => !document.getElementById('settingsPop').hidden), 'settings menu opens');
+    await page.mouse.click(20, mobile ? 220 : 200);
+    await sleep(120);
+    assert(await popsClosed(), 'settings menu closes on outside tap');
+    log('MENUS ok');
+    const startVis = await page.evaluate(() => {
+      const st = window.__proto.state();
+      const p = window.__proto.screenOf(st.pos.q, st.pos.r, 0.3);
+      const el = document.elementFromPoint(p.x, p.y);
+      return { x: p.x, y: p.y, id: el && (el.id || el.tagName) };
+    });
+    assert(startVis.id === 'c', 'mech visible at start ' + JSON.stringify(startVis));
     s = await S();
     assert(s.reachCount > 0, 'reach set at turn start');
     assert(s.highlightCount > 0, 'reachable hexes highlighted at turn start');
@@ -182,7 +252,7 @@ fs.mkdirSync(OUT, { recursive: true });
     await reload();
     await page.evaluate(() => { const P = window.__proto; P.S.preview = P.H(1, 2); document.getElementById('go').disabled = false; document.getElementById('go').click(); });
     let sawSlide = false, sawHold = false, sawRecover = false, slipNan = false, split = 0, holdFootY = [];
-    for (let i = 0; i < 180; i++) {
+    for (let i = 0; i < 320; i++) {
       s = await S();
       if (s.feet.some(f => f.p.some(v => !Number.isFinite(v))) || s.root.some(v => !Number.isFinite(v))) slipNan = true;
       if (s.slipPhase === 'slide') sawSlide = true;
@@ -220,6 +290,13 @@ fs.mkdirSync(OUT, { recursive: true });
     s = await moveTo(page, 1, 1);
     assert.equal(s.fallen, true); assert.equal(s.remaining, 0); assert.equal(s.damage, 1);
     assert.equal(s.highlightCount, 0, 'no reach highlight while fallen');
+    const fallVis = await page.evaluate(() => {
+      const st = window.__proto.state();
+      const p = window.__proto.screenOf(st.pos.q, st.pos.r, 0.2);
+      const el = document.elementFromPoint(p.x, p.y);
+      return { x: Math.round(p.x), y: Math.round(p.y), id: el && (el.id || el.tagName), fallen: st.fallen };
+    });
+    assert(fallVis.id === 'c', 'fallen mech not hidden by UI ' + JSON.stringify(fallVis));
     await sleep(200); await click(page, '#camC'); await shot('pad');
     await click(page, '#next');
     s = await S(); assert.equal(s.fallen, true); assert.equal(s.reachCount, 0); assert.equal(s.buttons.stand, false);
@@ -309,7 +386,7 @@ fs.mkdirSync(OUT, { recursive: true });
 
     // mobile layout check: buttons visible
     const layout = await page.evaluate(() => {
-      const ids = ['hold', 'next', 'go', 'facing', 'scale'];
+      const ids = ['modeBtn', 'helpBtn', 'gearBtn', 'next', 'go', 'facing', 'tl', 'tr'];
       return ids.map(id => { const r = document.getElementById(id).getBoundingClientRect(); return { id, x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), inView: r.bottom <= innerHeight && r.right <= innerWidth && r.top >= 0 }; });
     });
     log('LAYOUT', JSON.stringify(layout));

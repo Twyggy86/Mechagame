@@ -28,6 +28,18 @@ export function centerOnMech() {
   rt.cam.target.set(rt.mech.root.position.x, rt.mech.root.position.y + 1.5 * MECH_SCALE, rt.mech.root.position.z);
 }
 
+// Orbit the view around the hex the mech stands on, so that hex stays at the same screen point.
+export function rotateAroundMech(delta) {
+  const mx = rt.mech.root.position.x;
+  const mz = rt.mech.root.position.z;
+  const dx = rt.cam.target.x - mx;
+  const dz = rt.cam.target.z - mz;
+  const c = Math.cos(delta), s = Math.sin(delta);
+  rt.cam.target.x = mx + dx * c + dz * s;
+  rt.cam.target.z = mz - dx * s + dz * c;
+  rt.cam.az += delta;
+}
+
 export function screenToGround(cx, cy, planeY = 0) {
   const rect = rt.canvas.getBoundingClientRect();
   const ndc = new THREE.Vector2(((cx - rect.left) / rect.width) * 2 - 1, -((cy - rect.top) / rect.height) * 2 + 1);

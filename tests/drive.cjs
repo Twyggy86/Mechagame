@@ -47,10 +47,28 @@ async function idle(page) {
   throw new Error('animation timeout');
 }
 
-async function click(page, sel) {
+async function clickRaw(page, sel) {
   const mobile = page.viewport().isMobile;
   if (mobile) await page.tap(sel); else await page.click(sel);
   await sleep(120);
+}
+
+async function reveal(page, sel) {
+  const hidden = await page.evaluate(sel => {
+    const el = document.querySelector(sel);
+    if (!el) return true;
+    if (el.closest('[hidden]')) return true;
+    const r = el.getBoundingClientRect();
+    return r.width < 2 || r.height < 2;
+  }, sel);
+  if (!hidden) return;
+  if (sel.includes('data-mode') || sel === '#hold') await clickRaw(page, '#modeBtn');
+  else if (sel === '#scale' || sel === '#speed' || sel.includes('data-kind')) await clickRaw(page, '#gearBtn');
+}
+
+async function click(page, sel) {
+  await reveal(page, sel);
+  await clickRaw(page, sel);
 }
 
 async function surface(page, q, r) {

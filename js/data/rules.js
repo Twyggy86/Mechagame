@@ -52,5 +52,19 @@ export function setMechScaleValue(v) {
   return MECH_SCALE;
 }
 
-// Durations stretch as the mech shrinks so step cadence stays like the full-size mech.
-export function mechTime(seconds) { return seconds / MECH_SCALE; }
+// Movement-speed slider. Multiplies the size-derived speed; it does not replace it.
+export const MOVE_SPEED_MIN = 0.25;
+export const MOVE_SPEED_MAX = 1;
+export const MOVE_SPEED_STEP = 0.05;
+export const MOVE_SPEED_DEFAULT = 0.75;
+export let MOVE_SPEED = MOVE_SPEED_DEFAULT;
+
+export function setMoveSpeedValue(v) {
+  const n = Math.round(Number(v) / MOVE_SPEED_STEP) * MOVE_SPEED_STEP;
+  MOVE_SPEED = Math.min(MOVE_SPEED_MAX, Math.max(MOVE_SPEED_MIN, n));
+  return MOVE_SPEED;
+}
+
+// Final tempo = size × speed slider. Smaller or slower mechs take longer.
+export function mechTempo() { return MECH_SCALE * MOVE_SPEED; }
+export function mechTime(seconds) { return seconds / mechTempo(); }
