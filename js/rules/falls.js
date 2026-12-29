@@ -76,7 +76,7 @@ export function onArrive(a) {
       const shift = Math.random() < 0.5 ? -1 : 1;
       const nf = (S.facing + shift + 6) % 6;
       S.facing = nf;
-      rt.anims.push({ type: 'slip', t: 0, dur: 1.1, to: dirAngle(nf), dir: nf, shift });
+      rt.anims.push({ type: 'slip', t: 0, dur: 2.3, to: dirAngle(nf), dir: nf, shift });
       S.log = (tk ? 'Testovací pole: mech uklouzl' : 'Mech uklouzl (' + where + ', riziko ' + Math.round(chance) + ' %, hod ' + Math.round(roll) + ')') +
         '. Pohyb končí na tomto hexu, zbylé BP propadly, natočení se posunulo o jednu stranu na ' + DIR_NAMES[nf] + '.';
     } else {

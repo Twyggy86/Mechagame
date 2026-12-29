@@ -30,7 +30,7 @@ export function refreshOverlays() {
     // risky hexes on the previewed route: orange
     const rk = rt.routeRisk.get(k);
     if (rk !== undefined && S.preview && !S.busy) { v.overlay.material.color.setHex(testKind(h) ? 0xff4fd8 : 0xff7a1a); v.overlay.material.opacity = 0.62; v.overlay.visible = true; }
-    else if (color !== null) v.overlay.material.color.setHex(color);
+    else if (color !== null) { v.overlay.material.color.setHex(color); v.overlay.material.opacity = op; }
     else v.overlay.material.opacity = op;
   }
   buildRouteVisual(route);

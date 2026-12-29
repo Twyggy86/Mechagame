@@ -15,9 +15,34 @@ fs.mkdirSync(OUT, { recursive: true });
   const shot = async (name) => { await page.screenshot({ path: OUT + name + '-' + label + '.png' }); };
   const S = () => st(page);
   try {
+    let s = await S();
+    assert(s.reachCount > 0, 'reach set at turn start');
+    assert(s.highlightCount > 0, 'reachable hexes highlighted at turn start');
+    await click(page, '[data-mode=run]');
+    s = await S();
+    assert(s.highlightCount > 0, 'reachable hexes highlighted after mode change');
+    await click(page, '[data-mode=jump]');
+    s = await S();
+    assert(s.highlightCount > 0, 'jump range highlighted');
+    await click(page, '[data-mode=walk]');
+    await reload();
+
+    // smooth torso twist: logic snaps, visual eases
+    await click(page, '#tr');
+    const twistSamples = [];
+    for (let i = 0; i < 14; i++) { twistSamples.push((await S()).twistVis); await sleep(40); }
+    s = await S();
+    assert(Math.abs(s.twist - Math.PI / 3) < 0.01, 'twist logic is immediate');
+    assert(twistSamples.some(v => v > 0.08 && v < Math.PI / 3 - 0.08), 'torso twist interpolates ' + twistSamples.map(v => v.toFixed(2)));
+    await sleep(350);
+    s = await S();
+    assert(Math.abs(s.twistVis - Math.PI / 3) < 0.04, 'torso twist settled');
+    log('TWIST ease ok', JSON.stringify({ samples: twistSamples.map(v => +v.toFixed(2)), settled: +s.twistVis.toFixed(2) }));
+    await reload();
+
     // 1 mode lock + turning before move doesn't lock
     await click(page, '#facing');
-    let s = await S();
+    s = await S();
     const tgt = (s.facing + 1) % 6;
     const ap = await page.evaluate(i => window.__proto.arrowScreen(i), tgt);
     if (mobile) await page.touchscreen.tap(ap.x, ap.y); else await page.mouse.click(ap.x, ap.y);
@@ -37,7 +62,8 @@ fs.mkdirSync(OUT, { recursive: true });
     s = await S(); assert.equal(s.mode, 'walk', 'cannot switch after first step');
     assert.equal(s.buttons.facing, false); assert.equal(s.arrowsVisible, true, 'arrows after walk');
     assert.equal(s.hud.acc, '−10 %');
-    log('LOCK walk ok', JSON.stringify({ lock: s.lockedMode, buttons: s.buttons, arrows: s.arrowsVisible, acc: s.hud.acc, def: s.hud.def }));
+    assert(s.highlightCount > 0, 'reachable hexes highlighted after partial move');
+    log('LOCK walk ok', JSON.stringify({ lock: s.lockedMode, buttons: s.buttons, arrows: s.arrowsVisible, acc: s.hud.acc, def: s.hud.def, highlight: s.highlightCount }));
     await click(page, '#next');
     s = await S(); assert.equal(s.lockedMode, null); assert.equal(s.buttons.run, false);
 
@@ -129,13 +155,36 @@ fs.mkdirSync(OUT, { recursive: true });
 
     // slip test hex
     await reload();
-    s = await moveTo(page, 1, 2);
+    await page.evaluate(() => { const P = window.__proto; P.S.preview = P.H(1, 2); document.getElementById('go').disabled = false; document.getElementById('go').click(); });
+    let sawSlide = false, sawHold = false, sawRecover = false, slipNan = false, split = 0, holdFootY = [];
+    for (let i = 0; i < 180; i++) {
+      s = await S();
+      if (s.feet.some(f => f.p.some(v => !Number.isFinite(v))) || s.root.some(v => !Number.isFinite(v))) slipNan = true;
+      if (s.slipPhase === 'slide') sawSlide = true;
+      if (s.slipPhase === 'hold') {
+        sawHold = true;
+        split = Math.max(split, Math.hypot(s.feet[0].p[0] - s.feet[1].p[0], s.feet[0].p[2] - s.feet[1].p[2]));
+        holdFootY = s.feet.map(f => f.p[1]);
+      }
+      if (s.slipPhase === 'recover') sawRecover = true;
+      if (!s.busy && i > 8) break;
+      await sleep(30);
+    }
+    await idle(page);
+    s = await S();
     assert.deepEqual(s.pos, { q: 1, r: 2 });
     assert.equal(s.remaining, 0, 'MP lost');
     assert(s.facing === 1 || s.facing === 5, 'facing shifted by one from 0, got ' + s.facing);
     assert.equal(s.fallen, false);
+    assert(sawSlide && sawHold && sawRecover, 'slip phases ' + JSON.stringify({ sawSlide, sawHold, sawRecover }));
+    assert(split > 2.05, 'feet split along the body ' + split);
+    assert(holdFootY.every(y => y < 0.5), 'sliding feet stay on the ground ' + holdFootY);
+    assert(!slipNan, 'no NaN during slip');
+    const slipFeetY = s.feet.map(f => +f.p[1].toFixed(2));
+    assert(slipFeetY.every(y => Math.abs(y - 0.36) < 0.04 || Math.abs(y - 0.32) < 0.04), 'feet planted after slip ' + slipFeetY);
+    assert.equal(s.slipPhase, null);
     await click(page, '#camC'); await shot('uklouznuti');
-    log('SLIP test ok', JSON.stringify({ facing: s.facing, rem: s.remaining, log: s.log }));
+    log('SLIP test ok', JSON.stringify({ facing: s.facing, rem: s.remaining, split: +split.toFixed(2), feetY: slipFeetY, log: s.log }));
     await click(page, '#next');
     s = await moveTo(page, 0, 2);
     assert.deepEqual(s.pos, { q: 0, r: 2 }); assert.equal(s.spent, 1, 'leaving slip hex does not retrigger');
@@ -145,6 +194,7 @@ fs.mkdirSync(OUT, { recursive: true });
     await reload();
     s = await moveTo(page, 1, 1);
     assert.equal(s.fallen, true); assert.equal(s.remaining, 0); assert.equal(s.damage, 1);
+    assert.equal(s.highlightCount, 0, 'no reach highlight while fallen');
     await sleep(200); await click(page, '#camC'); await shot('pad');
     await click(page, '#next');
     s = await S(); assert.equal(s.fallen, true); assert.equal(s.reachCount, 0); assert.equal(s.buttons.stand, false);
@@ -214,8 +264,10 @@ fs.mkdirSync(OUT, { recursive: true });
     assert.equal(s.heat, 100); assert.equal(s.shutdown, true);
     await click(page, '#next'); s = await S();
     assert.equal(s.shutdown, true); assert.equal(s.heat, 80);
+    assert.equal(s.highlightCount, 0, 'no reach highlight while shut down');
     await click(page, '#next'); s = await S();
     assert.equal(s.shutdown, false);
+    assert(s.highlightCount > 0, 'reach highlight returns after shutdown');
     log('OVERHEAT ok');
 
     // fall + overheat together: stays lying while shut down
