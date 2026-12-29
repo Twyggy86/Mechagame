@@ -31,7 +31,25 @@ fs.mkdirSync(OUT, { recursive: true });
       for (let i = 0; i < 600; i++) { if (!(await st()).busy) return; await sleep(100); }
       throw new Error('animation timeout');
     };
-    const btn = async sel => { if (mobile) await page.tap(sel); else await page.click(sel); await sleep(120); };
+    const btn = async sel => {
+      const hidden = await page.evaluate(sel => {
+        const el = document.querySelector(sel);
+        if (!el) return true;
+        if (el.closest('[hidden]')) return true;
+        const r = el.getBoundingClientRect();
+        return r.width < 2 || r.height < 2;
+      }, sel);
+      if (hidden && (sel.includes('data-mode') || sel === '#hold')) {
+        if (mobile) await page.tap('#modeBtn'); else await page.click('#modeBtn');
+        await sleep(80);
+      }
+      if (hidden && sel.includes('data-kind')) {
+        if (mobile) await page.tap('#gearBtn'); else await page.click('#gearBtn');
+        await sleep(80);
+      }
+      if (mobile) await page.tap(sel); else await page.click(sel);
+      await sleep(120);
+    };
     const load = async () => { await page.goto(url, { waitUntil: 'networkidle0' }); await page.reload(); await page.waitForFunction(() => window.__proto); await sleep(800); };
     const xy = async (q, r) => page.evaluate((q, r) => window.__proto.screenOf(q, r), q, r);
     const tapPoint = async p => {

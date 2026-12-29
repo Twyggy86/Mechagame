@@ -27,7 +27,7 @@ index.html                      stránka, HUD a import mapa pro Three.js
 .nojekyll                       GitHub Pages servíruje soubory beze změny
 css/style.css                   vzhled HUD a rozložení pro mobil i desktop
 js/main.js                      smyčka, start scény a testovací API na window
-js/data/rules.js                laditelná čísla: BP, teplo, chlazení, rizika, přesnost, měřítko mecha
+js/data/rules.js                laditelná čísla: BP, teplo, chlazení, rizika, přesnost, měřítko a rychlost mecha
 js/data/mechs.js                parametry těžkého a lehkého mecha
 js/data/maps/test.js            terén, výšky, testovací hexy a startovní pozice
 js/core/hex.js                  hexová matematika a směry
@@ -49,7 +49,7 @@ js/anim/queue.js                fronta animací: chůze, couvání, úkroky, sko
 js/anim/pose.js                 póza mecha, chůze a leh po pádu
 js/anim/smoke.js                kouř při vypnutí a prach při pádu
 js/render/scene.js              renderer, světla, kamera jako objekt scény
-js/render/camera.js             izometrická kamera, posun, zoom, výběr hexu
+js/render/camera.js             izometrická kamera, posun, zoom, otočení kolem mecha, výběr hexu
 js/render/map.js                vykreslení hexů a dekorací
 js/render/mech.js               nasazení modelu a trysek
 js/render/labels.js             popisky testovacích hexů

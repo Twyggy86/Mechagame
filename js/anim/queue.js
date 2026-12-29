@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { MECH_SCALE, mechTime } from '../data/rules.js';
+import { MECH_SCALE, mechTempo, mechTime } from '../data/rules.js';
 import { DIR_NAMES, dirAngle, hexDist, hexToWorld, shortAngle } from '../core/hex.js';
 import { rt } from '../core/runtime.js';
 import { S, facingLocked, remaining, standCost } from '../core/state.js';
@@ -51,7 +51,7 @@ export function updateAnim(dt) {
   } else if (a.type === 'step') {
     const pa = hexToWorld(a.a.q, a.a.r), pb = hexToWorld(a.b.q, a.b.r);
     const len = Math.hypot(pb.x - pa.x, pb.z - pa.z);
-    const speed = (a.run ? RUN_SPEED : WALK_SPEED) * MECH_SCALE;
+    const speed = (a.run ? RUN_SPEED : WALK_SPEED) * mechTempo();
     if (a.t === 0) {
       a.yaw = a.hold ? dirAngle(S.facing) : dirAngle(a.dir);
       a.axis = new THREE.Vector3(pb.x - pa.x, 0, pb.z - pa.z).normalize();

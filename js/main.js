@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { MECH_SCALE } from './data/rules.js';
+import { MECH_SCALE, MOVE_SPEED } from './data/rules.js';
 import { dirAngle, hexToWorld } from './core/hex.js';
 import { rt } from './core/runtime.js';
 import { S, remaining } from './core/state.js';
@@ -89,10 +89,10 @@ window.__proto = {
       lockedMode: S.lockedMode, holdFacing: S.holdFacing, hexesMoved: S.hexesMoved, movedKind: S.movedKind, fallen: S.fallen, fallMode: S.fallMode,
       damage: S.damage, fallPose: rt.fallPose, crouchPose: rt.crouchPose, shuffleActive: rt.shuffleActive, rootRot: [rt.mech.root.rotation.x, rt.mech.root.rotation.y, rt.mech.root.rotation.z],
       torsoTwist: rt.mech.torso.rotation.y, twistVis: rt.twistVis, slipPhase: rt.slipPhase, slipDrop: rt.slipDrop, animType: rt.anims.length ? rt.anims[0].type : null,
-      mechScale: MECH_SCALE, rootScale: rt.mech.root.scale.x,
+      mechScale: MECH_SCALE, rootScale: rt.mech.root.scale.x, moveSpeed: MOVE_SPEED,
       feet: rt.mech.legs.map((L, i) => { const p = new THREE.Vector3(); L.ankle.getWorldPosition(p); return { p: p.toArray(), ctl: rt.footCtl[i] ? rt.footCtl[i].pos.toArray() : null }; }),
       hud: { acc: document.getElementById('acc').textContent, def: document.getElementById('def').textContent, lock: document.getElementById('modelock').textContent },
-      buttons: Object.fromEntries(['walk','run','jump'].map(mo => [mo, document.querySelector('[data-mode=' + mo + ']').disabled]).concat([['facing', document.getElementById('facing').disabled], ['hold', document.getElementById('hold').disabled], ['stand', document.getElementById('stand').disabled], ['standVisible', document.getElementById('stand').style.display !== 'none']])),
+      buttons: Object.fromEntries(['walk','run','jump'].map(mo => [mo, document.querySelector('[data-mode=' + mo + ']').disabled]).concat([['facing', document.getElementById('facing').disabled], ['hold', document.getElementById('hold').disabled], ['stand', document.getElementById('stand').disabled], ['standVisible', !document.getElementById('stand').hidden]])),
       risk: [...rt.routeRisk.entries()], finalFacing: rt.routeGroup.userData.finalFacing ?? null,
     };
   },
