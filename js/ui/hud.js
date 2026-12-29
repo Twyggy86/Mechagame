@@ -116,8 +116,9 @@ export function updateHud(route) {
   const limp = S.legDmg.some(d => d >= LIMP_THRESHOLD && d < 100);
   document.querySelectorAll('[data-mode]').forEach(b => {
     const blocked = limp && (b.dataset.mode === 'run' || b.dataset.mode === 'jump');
-    b.disabled = !modeOpen || !!S.lockedMode || blocked;
-    b.title = blocked ? 'Kulhání: jen chůze' : '';
+    const noJump = S.restartedTurn && b.dataset.mode === 'jump';
+    b.disabled = !modeOpen || !!S.lockedMode || blocked || noJump;
+    b.title = blocked ? 'Kulhání: jen chůze' : noJump ? 'Po nahození reaktoru nelze skákat' : '';
   });
   if (limp && S.mode !== 'walk' && !S.lockedMode) S.mode = 'walk';
   info.innerHTML = html;

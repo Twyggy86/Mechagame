@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ARC_HALF, BOB, MECH_SCALE, MODES, TURN_BP, mechTempo, mechTime } from '../data/rules.js';
+import { ARC_HALF, BACK_SPEED, BOB, MECH_SCALE, MODES, STRAFE_SPEED, TURN_BP, mechTempo, mechTime } from '../data/rules.js';
 import { turnSteps } from '../core/state.js';
 import { addHeat } from '../rules/heat.js';
 import { DIR_NAMES, dirAngle, hexDist, hexToWorld, shortAngle } from '../core/hex.js';
@@ -67,7 +67,11 @@ export function updateAnim(dt) {
   } else if (a.type === 'step') {
     const pa = hexToWorld(a.a.q, a.a.r), pb = hexToWorld(a.b.q, a.b.r);
     const len = Math.hypot(pb.x - pa.x, pb.z - pa.z);
-    const speed = (a.run ? RUN_SPEED : WALK_SPEED) * mechTempo();
+    let speed = (a.run ? RUN_SPEED : WALK_SPEED) * mechTempo();
+    if (a.hold) {
+      const back = ((a.dir - S.facing + 6) % 6) === 3;
+      speed *= back ? BACK_SPEED : STRAFE_SPEED;
+    }
     if (a.t === 0) {
       a.yaw = a.hold ? dirAngle(S.facing) : dirAngle(a.dir);
       a.axis = new THREE.Vector3(pb.x - pa.x, 0, pb.z - pa.z).normalize();
@@ -85,29 +89,33 @@ export function updateAnim(dt) {
     rt.arcActive = false;
     rt.arcSide = 0;
     const half = ARC_HALF;
+    const bez = (p0, p1, p2, s) => {
+      const ia = (1 - s) * (1 - s), ib = 2 * (1 - s) * s, ic = s * s;
+      return { x: ia * p0.x + ib * p1.x + ic * p2.x, z: ia * p0.z + ib * p1.z + ic * p2.z };
+    };
+    const tangent = (p0, p1, p2, s) => {
+      const dx = 2 * (1 - s) * (p1.x - p0.x) + 2 * s * (p2.x - p1.x);
+      const dz = 2 * (1 - s) * (p1.z - p0.z) + 2 * s * (p2.z - p1.z);
+      return Math.atan2(dx, dz);
+    };
     if (next && next.dir !== a.dir && u > 1 - half) {
       const pc = hexToWorld(next.b.q, next.b.r);
-      const q = (u - (1 - half)) / half; // 0..1 over the first half of the arc, ends at the turn hex
+      const s = ((u - (1 - half)) / half) * 0.5;
       const p0 = { x: pa.x + (pb.x - pa.x) * (1 - half), z: pa.z + (pb.z - pa.z) * (1 - half) };
       const p2 = { x: pb.x + (pc.x - pb.x) * half, z: pb.z + (pc.z - pb.z) * half };
-      const s = q * 0.5;
-      x = (1 - s) * (1 - s) * p0.x + 2 * (1 - s) * s * pb.x + s * s * p2.x;
-      z = (1 - s) * (1 - s) * p0.z + 2 * (1 - s) * s * pb.z + s * s * p2.z;
-      const yaw1 = next.hold ? a.yaw : dirAngle(next.dir);
-      yaw = a.yaw + shortAngle(yaw1 - a.yaw) * smooth(q * 0.5);
+      const p = bez(p0, { x: pb.x, z: pb.z }, p2, s);
+      x = p.x; z = p.z;
+      if (!a.hold) yaw = tangent(p0, { x: pb.x, z: pb.z }, p2, s);
       rt.arcActive = true;
-      rt.arcSide = shortAngle(yaw1 - a.yaw) > 0 ? 1 : -1;
+      rt.arcSide = shortAngle((next.hold ? a.yaw : dirAngle(next.dir)) - a.yaw) > 0 ? 1 : -1;
     } else if (prevStep != null && prevStep !== a.dir && u < half) {
-      const q = u / half;
-      const p0 = { x: pa.x - (pb.x - pa.x) * 0, z: pa.z };
-      // second half of the arc: from the turn hex toward the next midpoint
-      const p2 = { x: pa.x + (pb.x - pa.x) * half, z: pa.z + (pb.z - pa.z) * half };
-      const s = 0.5 + q * 0.5;
+      const s = 0.5 + (u / half) * 0.5;
       const prevC = a.prevCenter || pa;
-      const start = { x: prevC.x + (pa.x - prevC.x) * (1 - half), z: prevC.z + (pa.z - prevC.z) * (1 - half) };
-      x = (1 - s) * (1 - s) * start.x + 2 * (1 - s) * s * pa.x + s * s * p2.x;
-      z = (1 - s) * (1 - s) * start.z + 2 * (1 - s) * s * pa.z + s * s * p2.z;
-      yaw = a.yaw;
+      const p0 = { x: prevC.x + (pa.x - prevC.x) * (1 - half), z: prevC.z + (pa.z - prevC.z) * (1 - half) };
+      const p2 = { x: pa.x + (pb.x - pa.x) * half, z: pa.z + (pb.z - pa.z) * half };
+      const p = bez(p0, { x: pa.x, z: pa.z }, p2, s);
+      x = p.x; z = p.z;
+      if (!a.hold) yaw = tangent(p0, { x: pa.x, z: pa.z }, p2, s);
       rt.arcActive = true;
       rt.arcSide = shortAngle(a.yaw - dirAngle(prevStep)) > 0 ? 1 : -1;
     }

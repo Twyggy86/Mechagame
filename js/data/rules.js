@@ -44,8 +44,13 @@ export const BOB = {
   light: { amp: 0.07, runAmp: 0.11, turnAmp: 0.04, backAmp: 0.045, crouch: 0.07, roll: 0.024, armLag: 0.08, shake: 0, leanWalk: 0.055, leanRun: 0.11, leanBack: 0.024, leanRate: 8.5 },
 };
 export const ARC_HALF = 0.5;       // arc starts and ends this fraction of a hex from the turn
-export const SLIP_BLEND = 0.2;     // seconds to blend the current pose into the slip
+export const SLIP_BLEND = 0.28;    // seconds to blend the current pose into the slip
 export const SLIP_RUN_SLIDE = 0.55; // forward slide after a running slip, before MECH_SCALE
+export const BACK_SPEED = 0.60;    // backward walk speed relative to forward walk
+export const STRAFE_SPEED = 0.70;  // strafe speed relative to forward walk
+export const LIMP_STRIDE = 2.0;    // healthy-leg stride multiplier while limping
+export const IDLE_FADE = 1.0;      // seconds to fade idle motion out or in
+export const FALL_LIFT = 0.72;     // raise the fallen body so it rests on the hex, before MECH_SCALE
 
 export const RISK_OVERHEAT = 10;   // extra risk % when heat > HEAT_WARN
 export const RISK_LIGHT = 3;       // light mech subtracts this from risk
@@ -86,7 +91,7 @@ export function setMechScaleValue(v) {
 export const MOVE_SPEED_MIN = 0.25;
 export const MOVE_SPEED_MAX = 1;
 export const MOVE_SPEED_STEP = 0.05;
-export const MOVE_SPEED_DEFAULT = 0.75;
+export const MOVE_SPEED_DEFAULT = 0.5;
 export let MOVE_SPEED = MOVE_SPEED_DEFAULT;
 
 export function setMoveSpeedValue(v) {

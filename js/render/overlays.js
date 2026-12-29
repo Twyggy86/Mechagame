@@ -241,7 +241,7 @@ export function updateArrows() {
     const cost = facingTurnCost(base, i);
     const path = S.preview ? planRouteCut(S.preview).cost : 0;
     const afford = isFinite(cost) && path + cost <= remaining();
-    const active = i === (S.endFacing ?? base);
+    const active = i === (S.preview ? (S.endFacing ?? base) : (S.facePreview ?? base));
     a.material.color.setHex(!afford ? 0x66707a : active ? 0xffffff : 0xffb13b);
     a.scale.setScalar(active ? 1.2 : 1);
     a.userData.cost = afford ? cost : null;
@@ -269,7 +269,7 @@ function updateArrowCosts() {
     lab.position.y += 0.55;
     // textSprite is a new texture each call; replace only when the cost changes
     if (lab.userData.cost !== cost) {
-      const next = textSprite(String(cost) + ' BP', '#1a1208', 'rgba(255,220,120,.95)', '#5a4010');
+      const next = textSprite('−' + cost + ' BP', '#1a1208', 'rgba(255,220,120,.95)', '#5a4010');
       next.scale.set(1.35, 0.46, 1);
       next.position.copy(lab.position);
       rt.arrowGroup.remove(lab);

@@ -29,6 +29,7 @@ export function handleTap(cx, cy, shift, pick) {
     if (shift) { S.preview = h; addWaypoint(); return; }
     S.preview = h; S.endFacing = null; rt.arrived = false; rt.refreshOverlays(); return;
   }
+  if (S.facePreview != null) { S.facePreview = null; S.log = 'Náhled natočení zrušen.'; rt.refreshOverlays(); return; }
   // tap elsewhere: clear preview, keep waypoints
   S.preview = null;
   const t = TERRAIN[h.t];
@@ -51,7 +52,11 @@ function remainingSafe() {
   return Math.max(0, budget() - S.spent);
 }
 
-export function cancelRoute() { if (!canAct()) return; S.preview = null; S.waypoints = []; S.log = 'Trasa zrušena.'; rt.refreshOverlays(); }
+export function cancelRoute() {
+  if (S.facePreview != null) { S.facePreview = null; S.log = 'Náhled natočení zrušen.'; rt.refreshOverlays(); return; }
+  if (!canAct()) return;
+  S.preview = null; S.waypoints = []; S.log = 'Trasa zrušena.'; rt.refreshOverlays();
+}
 
 export function setFacing(i) {
   if (S.busy || !canAct()) return;
@@ -72,6 +77,13 @@ export function setFacing(i) {
   const steps = turnSteps(S.facing, i);
   const cost = steps * TURN_BP;
   if (cost > remaining()) { S.log = 'Na otočení nezbývá dost BP (' + cost + ' BP).'; rt.refreshOverlays(); return; }
+  if (S.facePreview !== i) {
+    S.facePreview = i;
+    S.log = 'Náhled natočení: −' + cost + ' BP, zbývá ' + (remaining() - cost) + ' BP. Druhé klepnutí potvrdí.';
+    rt.refreshOverlays();
+    return;
+  }
+  S.facePreview = null;
   S.spent += cost;
   addHeat(cost * MODES.walk.heat);
   // A paid turn in place locks the mode to walk.
@@ -104,8 +116,10 @@ export function restartReactor() {
   S.manualShut = false;
   S.shutdown = false;
   S.restartPenalty = true;
-  S.lockedMode = S.mode;
-  S.log = 'Reaktor nahozen (' + RESTART_BP + ' BP). Přesnost tento tah navíc −10 %. Režim je zamčen.';
+  S.restartedTurn = true;
+  S.lockedMode = null;
+  rt.restartJolt = 0.45;
+  S.log = 'Reaktor nahozen (' + RESTART_BP + ' BP). Přesnost tento tah navíc −10 %. Skok tento tah nelze.';
   rt.refreshOverlays();
 }
 
@@ -137,7 +151,12 @@ export function confirmMove() {
       queueTurn(ang, nearestDir(ang), false);
       rt.anims.push({ type: 'jump', a: en.from, b: en.to, t: 0, dur: 0.9 + hexDist(en.from, en.to) * 0.25 });
     } else {
-      // Path facing follows the step. A direction change is drawn as an arc, not a stop-and-turn.
+      // First step, or a move after stopping: turn in place to the step direction, then walk.
+      // Later direction changes on the same path stay on the visual arc. Hold-facing skips the turn.
+      if (!hold && rt.anims.every(an => an.type !== 'step')) {
+        const dir = dirBetween(en.from, en.to);
+        if (dir !== S.facing) queueTurn(dirAngle(dir), dir, false);
+      }
       rt.anims.push({ type: 'step', a: en.from, b: en.to, t: 0, dir: dirBetween(en.from, en.to), run: mode === 'run', hold });
     }
     rt.anims.push({ type: 'arrive', en, mode });
@@ -153,7 +172,9 @@ export function newTurn() {
   S.spent = 0; S.moved = null;
   S.lockedMode = null; S.hexesMoved = 0; S.movedKind = null;
   S.restartPenalty = false;
+  S.restartedTurn = false;
   S.endFacing = null;
+  S.facePreview = null;
   const wasManual = S.manualShut && !S.shutNext;
   const forced = S.shutNext || S.heat >= 100;
   if (forced) {

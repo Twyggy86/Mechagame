@@ -19,6 +19,8 @@ node test-reactor-turn.cjs
 node test-reactor-turn.cjs mobile
 node test-anim-polish.cjs
 node test-anim-polish.cjs mobile
+node test-fix-batch.cjs
+node test-fix-batch.cjs mobile
 ```
 
 Výchozí URL je `http://127.0.0.1:8080/`. Jinou adresu nastavíš přes `MECH_URL`. Testy hledají Chrome nebo Chromium v obvyklých cestách (`/usr/bin/google-chrome`, `/usr/local/bin/google-chrome`, …).

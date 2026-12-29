@@ -63,6 +63,9 @@ function planSlip(a) {
   a.fromFeet = rt.footCtl.map(f => f.pos.clone());
   a.fromDrop = rt.slipDrop;
   a.fromPitch = rt.mech.torso.rotation.x;
+  rt.slipHoldBob = rt.mech.pelvis.position.y - rt.mech.pelvisY;
+  rt.slipHoldPitch = rt.mech.torso.rotation.x;
+  rt.slipHoldRoll = rt.mech.torso.rotation.z;
   a.blend = SLIP_BLEND;
   a.runSlide = a.fromRun ? SLIP_RUN_SLIDE * MECH_SCALE : 0;
   a.root0 = rt.mech.root.position.clone();
@@ -119,15 +122,16 @@ export function updateSlip(a, dt) {
     const u = smooth(t / a.blend);
     for (let i = 0; i < 2; i++) {
       const pos = a.fromFeet[i].clone().lerp(i === a.slideLeg ? a.slideStart : a.rearPos, u);
-      placeOnGround(pos, i);
       setFoot(i, pos, a.yaw0);
     }
     rt.slipDrop = a.fromDrop + (dropForFeet() * 0.35 - a.fromDrop) * u;
     rt.slipPitch = 0.18 * u;
     if (a.runSlide) rt.mech.root.position.copy(a.root0).addScaledVector(a.fwd, a.runSlide * u);
+    rt.slipBlend = u;
     rt.slipPhase = 'slide';
     return false;
   }
+  rt.slipBlend = 1;
   const ts = t - a.blend;
 
   if (ts < a.slideT) {
@@ -138,8 +142,8 @@ export function updateSlip(a, dt) {
     setFoot(a.slideLeg, pos, a.yaw0);
     setFoot(a.rearLeg, a.rearPos, a.yaw0);
     rt.mech.root.rotation.y = a.yaw0;
-    rt.slipDrop = dropForFeet() * u;
-    rt.slipPitch = 0.32 * u;
+    rt.slipDrop = Math.max(dropForFeet() * u, -(rt.slipHoldBob || 0) * (1 - u));
+    rt.slipPitch = 0.32 * u + (rt.slipHoldPitch || 0) * (1 - u);
   } else if (ts < a.slideT + a.holdT) {
     rt.slipPhase = 'hold';
     setFoot(a.slideLeg, a.slideEnd, a.yaw0);
@@ -175,6 +179,7 @@ export function updateSlip(a, dt) {
     rt.slipDrop = 0;
     rt.slipPitch = 0;
     rt.slipPhase = null;
+    rt.slipBlend = 0;
     releaseFeet();
     return true;
   }
