@@ -1,0 +1,149 @@
+import * as THREE from 'three';
+import { dirAngle, shortAngle } from '../core/hex.js';
+import { rt } from '../core/runtime.js';
+import { S } from '../core/state.js';
+import { groundAt } from '../core/world.js';
+import { captureFeet, releaseFeet, restFootWorld, smooth } from './feet.js';
+
+const SLIDE_T = 0.65;
+const HOLD_T = 0.5;
+const RECOVER_T = 1.15;
+export const SLIP_DUR = SLIDE_T + HOLD_T + RECOVER_T;
+
+function footY(idx, x, z) {
+  return groundAt(x, z) + rt.mech.legs[idx].ankleH;
+}
+
+function placeOnGround(pos, idx) {
+  pos.y = footY(idx, pos.x, pos.z);
+  return pos;
+}
+
+// Drop the hips just enough that both planted feet stay inside the two-bone reach.
+// Uses the undropped hip height so the pose does not pop back up on the next frame.
+function dropForFeet() {
+  const m = rt.mech;
+  m.root.updateMatrixWorld(true);
+  let drop = m.kind === 'light' ? 0.26 : 0.22;
+  const restHipY = m.root.position.y + m.pelvisY;
+  for (let i = 0; i < 2; i++) {
+    const L = m.legs[i];
+    const hip = new THREE.Vector3();
+    L.hip.getWorldPosition(hip);
+    const foot = rt.footCtl[i].pos;
+    const horiz = Math.hypot(foot.x - hip.x, foot.z - hip.z);
+    const maxD = (L.L1 + L.L2) * 0.96;
+    const vert = restHipY - foot.y;
+    if (horiz >= maxD - 0.02) {
+      drop = Math.max(drop, vert - 0.08);
+      continue;
+    }
+    const dist = Math.hypot(horiz, vert);
+    if (dist > maxD) {
+      const needVert = Math.sqrt(Math.max(0.04, maxD * maxD - horiz * horiz));
+      drop = Math.max(drop, vert - needVert + 0.05);
+    }
+  }
+  const maxDrop = m.kind === 'light' ? 0.9 : 0.75;
+  return Math.min(maxDrop, Math.max(0, drop));
+}
+
+function planSlip(a) {
+  captureFeet();
+  a.yaw0 = rt.mech.root.rotation.y;
+  a.yaw1 = dirAngle(S.facing);
+  a.slideLeg = a.shift > 0 ? 1 : 0;
+  a.rearLeg = 1 - a.slideLeg;
+  a.slideStart = rt.footCtl[a.slideLeg].pos.clone();
+  a.rearPos = rt.footCtl[a.rearLeg].pos.clone();
+  const fwd = new THREE.Vector3(Math.sin(a.yaw0), 0, Math.cos(a.yaw0));
+  a.fwd = fwd;
+  const dist = rt.mech.kind === 'light' ? 1.35 : 1.15;
+  a.slideEnd = a.slideStart.clone().addScaledVector(fwd, dist);
+  placeOnGround(a.slideEnd, a.slideLeg);
+  a.dur = SLIP_DUR;
+  a.planned = true;
+  a.recover = null;
+}
+
+function setFoot(idx, pos, yaw, pitch = 0) {
+  const f = rt.footCtl[idx];
+  f.pos.copy(pos);
+  f.yaw = yaw;
+  f.pitch = pitch;
+}
+
+function planRecover(a) {
+  const yawMid = a.yaw0 + shortAngle(a.yaw1 - a.yaw0) * 0.45;
+  a.recover = {
+    rearFrom: rt.footCtl[a.rearLeg].pos.clone(),
+    rearTo: restFootWorld(a.rearLeg, a.yaw1),
+    slideFrom: rt.footCtl[a.slideLeg].pos.clone(),
+    slideTo: restFootWorld(a.slideLeg, a.yaw1),
+    yawMid,
+  };
+}
+
+function stepFoot(from, to, q, idx, yaw) {
+  const sq = smooth(q);
+  const pos = from.clone().lerp(to, sq);
+  const lift = Math.sin(Math.PI * q);
+  pos.y = from.y + (to.y - from.y) * sq + 0.22 * lift * lift;
+  setFoot(idx, pos, yaw, -0.1 * Math.sin(Math.PI * q));
+}
+
+export function updateSlip(a, dt) {
+  if (!a.planned) planSlip(a);
+  a.t += dt;
+  const t = a.t;
+
+  if (t < SLIDE_T) {
+    rt.slipPhase = 'slide';
+    const u = smooth(t / SLIDE_T);
+    const pos = a.slideStart.clone().lerp(a.slideEnd, u);
+    placeOnGround(pos, a.slideLeg);
+    setFoot(a.slideLeg, pos, a.yaw0);
+    setFoot(a.rearLeg, a.rearPos, a.yaw0);
+    rt.mech.root.rotation.y = a.yaw0;
+    rt.slipDrop = dropForFeet() * u;
+    rt.slipPitch = 0.32 * u;
+  } else if (t < SLIDE_T + HOLD_T) {
+    rt.slipPhase = 'hold';
+    setFoot(a.slideLeg, a.slideEnd, a.yaw0);
+    setFoot(a.rearLeg, a.rearPos, a.yaw0);
+    rt.mech.root.rotation.y = a.yaw0;
+    rt.slipDrop = dropForFeet();
+    rt.slipPitch = 0.32;
+  } else {
+    rt.slipPhase = 'recover';
+    if (!a.recover) planRecover(a);
+    const u = Math.min(1, (t - SLIDE_T - HOLD_T) / RECOVER_T);
+    const yaw = a.yaw0 + shortAngle(a.yaw1 - a.yaw0) * smooth(u);
+    rt.mech.root.rotation.y = yaw;
+    // two slow steps: rear foot first, then the foot that slid forward
+    if (u < 0.5) {
+      const q = u / 0.5;
+      stepFoot(a.recover.rearFrom, a.recover.rearTo, q, a.rearLeg, yaw);
+      const hold = a.slideEnd.clone();
+      placeOnGround(hold, a.slideLeg);
+      setFoot(a.slideLeg, hold, a.yaw0);
+    } else {
+      const rear = a.recover.rearTo.clone();
+      placeOnGround(rear, a.rearLeg);
+      setFoot(a.rearLeg, rear, yaw);
+      stepFoot(a.recover.slideFrom, a.recover.slideTo, (u - 0.5) / 0.5, a.slideLeg, yaw);
+    }
+    rt.slipDrop = dropForFeet() * (1 - smooth(u));
+    rt.slipPitch = 0.32 * (1 - smooth(u));
+  }
+
+  if (t >= a.dur) {
+    rt.mech.root.rotation.y = a.yaw1;
+    rt.slipDrop = 0;
+    rt.slipPitch = 0;
+    rt.slipPhase = null;
+    releaseFeet();
+    return true;
+  }
+  return false;
+}

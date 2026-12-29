@@ -20,13 +20,6 @@ Three.js 0.188.0 je v repozitáři (`vendor/three/`), hra funguje i bez CDN. Nen
 
 Headless testy jsou v `tests/`. Potřebují běžící statický server, viz [tests/README.md](tests/README.md).
 
-## Známé chyby
-
-Tyto chyby jsou v původním prototypu a v tomto refaktoru zůstávají:
-
-1. Náhled dosažitelných hexů v aktuálním tahu se už nerozsvítí.
-2. Natočení trupu skáče, místo aby se plynule otáčelo.
-
 ## Struktura souborů
 
 ```
@@ -50,7 +43,9 @@ js/models/heavy.js              model těžkého mecha
 js/models/light.js              model lehkého mecha
 js/models/index.js              reexport modelů
 js/anim/feet.js                 pokládání chodidel a přešlapování
-js/anim/queue.js                fronta animací: chůze, couvání, úkroky, skok, pád
+js/anim/twist.js                plynulé natočení trupu
+js/anim/slip.js                 uklouznutí: skluz, rozštěp, výdrž a návrat
+js/anim/queue.js                fronta animací: chůze, couvání, úkroky, skok, uklouznutí, pád
 js/anim/pose.js                 póza mecha, chůze a leh po pádu
 js/anim/smoke.js                kouř při vypnutí a prach při pádu
 js/render/scene.js              renderer, světla, kamera jako objekt scény

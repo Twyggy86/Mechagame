@@ -7,6 +7,7 @@ import { riskChance, setRoll } from './rules/falls.js';
 import { stepCost } from './rules/movement.js';
 import { updateAnim } from './anim/queue.js';
 import { poseMech } from './anim/pose.js';
+import { updateTwist } from './anim/twist.js';
 import { updateDust, updateGlass, updateSmoke } from './anim/smoke.js';
 import { centerOnMech, placeCamera, resize } from './render/camera.js';
 import { addTestHexMarkers } from './render/labels.js';
@@ -47,6 +48,7 @@ function animate() {
   }
   rt.shutPose += (target - rt.shutPose) * Math.min(1, dt * 2.2);
   if (Math.abs(target - rt.shutPose) < 0.002) rt.shutPose = target;
+  updateTwist(dt);
   poseMech(t, dt);
   updateSmoke(dt, t);
   updateDust(dt);
@@ -77,11 +79,11 @@ window.__proto = {
   state() {
     return { pos: { ...S.pos }, facing: S.facing, twist: S.twist, turn: S.turn, spent: S.spent, remaining: remaining(), heat: S.heat, mode: S.mode, kind: S.kind,
       busy: S.busy, preview: S.preview ? { q: S.preview.q, r: S.preview.r } : null, waypoints: S.waypoints.map(h => ({ q: h.q, r: h.r })),
-      reachCount: rt.reach.size, routeVisible: rt.routeGroup.children.length, arrowsVisible: rt.arrowsVisible, shutdown: S.shutdown, shutNext: S.shutNext, shutPose: rt.shutPose, puffs: rt.puffs.length,
+      reachCount: rt.reach.size, highlightCount: [...rt.hexViews.values()].filter(v => v.overlay.visible && v.overlay.material.opacity > 0.05).length, routeVisible: rt.routeGroup.children.length, arrowsVisible: rt.arrowsVisible, shutdown: S.shutdown, shutNext: S.shutNext, shutPose: rt.shutPose, puffs: rt.puffs.length,
       root: rt.mech.root.position.toArray(), anims: rt.anims.length,
       lockedMode: S.lockedMode, holdFacing: S.holdFacing, hexesMoved: S.hexesMoved, movedKind: S.movedKind, fallen: S.fallen, fallMode: S.fallMode,
       damage: S.damage, fallPose: rt.fallPose, crouchPose: rt.crouchPose, shuffleActive: rt.shuffleActive, rootRot: [rt.mech.root.rotation.x, rt.mech.root.rotation.y, rt.mech.root.rotation.z],
-      torsoTwist: rt.mech.torso.rotation.y, animType: rt.anims.length ? rt.anims[0].type : null,
+      torsoTwist: rt.mech.torso.rotation.y, twistVis: rt.twistVis, slipPhase: rt.slipPhase, slipDrop: rt.slipDrop, animType: rt.anims.length ? rt.anims[0].type : null,
       feet: rt.mech.legs.map((L, i) => { const p = new THREE.Vector3(); L.ankle.getWorldPosition(p); return { p: p.toArray(), ctl: rt.footCtl[i] ? rt.footCtl[i].pos.toArray() : null }; }),
       hud: { acc: document.getElementById('acc').textContent, def: document.getElementById('def').textContent, lock: document.getElementById('modelock').textContent },
       buttons: Object.fromEntries(['walk','run','jump'].map(mo => [mo, document.querySelector('[data-mode=' + mo + ']').disabled]).concat([['facing', document.getElementById('facing').disabled], ['hold', document.getElementById('hold').disabled], ['stand', document.getElementById('stand').disabled], ['standVisible', document.getElementById('stand').style.display !== 'none']])),

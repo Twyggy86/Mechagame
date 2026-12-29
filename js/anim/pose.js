@@ -37,7 +37,7 @@ export function poseMech(t, dt) {
   m.pelvis.position.x = 0;
   m.pelvis.position.z = 0;
   m.pelvis.rotation.set(0, 0, 0);
-  m.torso.rotation.set(0, S.twist, 0);
+  m.torso.rotation.set(0, rt.twistVis, 0);
   for (const L of m.legs) { L.hip.rotation.set(0, 0, 0); L.knee.rotation.set(0, 0, 0); L.ankle.rotation.set(0, 0, 0); }
   for (const s of [-1, 1]) m.arms[s].rotation.set(0, 0, 0);
 
@@ -55,6 +55,8 @@ export function poseMech(t, dt) {
   if (rt.jumpLift > 0) { m.pelvis.position.y += 0.1 * rt.jumpLift; }
   // shuffle: slight bob
   if (controlled && rt.shuffleActive) m.pelvis.position.y -= 0.05;
+  if (rt.slipDrop > 0) m.pelvis.position.y -= rt.slipDrop;
+  if (rt.slipPitch) m.torso.rotation.x += rt.slipPitch;
   m.pelvis.rotation.z += rt.sway.roll;
   m.torso.rotation.z += rt.sway.roll * 0.8;
   m.torso.rotation.x += rt.sway.pitch;

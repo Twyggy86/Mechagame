@@ -5,6 +5,7 @@ import { S, facingLocked, remaining, standCost } from '../core/state.js';
 import { topY } from '../core/world.js';
 import { onArrive } from '../rules/falls.js';
 import { captureFeet, planShuffle, releaseFeet, smooth, updateShuffle } from './feet.js';
+import { updateSlip } from './slip.js';
 import { spawnDust } from './smoke.js';
 
 const WALK_SPEED = 3.3, RUN_SPEED = 5.4;
@@ -86,27 +87,8 @@ export function updateAnim(dt) {
     rt.walkWeight = Math.max(0, rt.walkWeight - dt * 6);
     if (u >= 1) { rt.anims.shift(); rt.thrusters.visible = false; rt.jumpLift = 0; if (g) g.intensity = 0; rt.mech.root.position.y = topY(a.b); }
   } else if (a.type === 'slip') {
-    // stagger: one foot slides out, torso sways, body turns to the shifted facing with a shuffle
-    if (!a.planned) {
-      planShuffle(a);
-      a.slideLeg = 0;
-      const side = new THREE.Vector3(Math.cos(rt.mech.root.rotation.y), 0, -Math.sin(rt.mech.root.rotation.y));
-      a.slideDir = side.multiplyScalar(a.shift);
-    }
-    a.t += dt;
-    const u = Math.min(1, a.t / a.dur);
-    updateShuffle(a, smooth(u));
-    rt.shuffleActive = true;
-    // sliding foot: dragged along the ground outward
-    const f = rt.footCtl[a.slideLeg];
-    const slide = Math.sin(Math.PI * Math.min(1, u * 1.2)) * 0.55;
-    f.pos.addScaledVector(a.slideDir, slide * dt * 0 + 0); // base from shuffle
-    if (!f.base) f.base = true;
-    a.slideAmt = slide;
-    f.pos.addScaledVector(a.slideDir, 0);
-    rt.sway.roll = Math.sin(u * Math.PI * 3) * 0.16 * (1 - u) * a.shift;
-    rt.sway.pitch = Math.sin(u * Math.PI * 2) * 0.08 * (1 - u);
-    if (u >= 1) { rt.mech.root.rotation.y = a.toN; releaseFeet(); rt.shuffleActive = false; rt.sway.roll = 0; rt.sway.pitch = 0; rt.anims.shift(); }
+    // front split: one foot slides forward on the ground, hold, then step back together
+    if (updateSlip(a, dt)) rt.anims.shift();
   } else if (a.type === 'fall') {
     if (a.from === undefined) { a.from = rt.mech.root.rotation.y; a.delta = shortAngle(a.to - a.from); captureFeet(); spawnDust(10); }
     a.t += dt;
