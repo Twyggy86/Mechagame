@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Mechagame — prototyp pohybu po hexech</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="css/style.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three/three.module.js",
+    "three/examples/jsm/utils/BufferGeometryUtils.js": "./vendor/three/addons/utils/BufferGeometryUtils.js"
+  }
+}
+</script>
+</head>
+<body>
+<div id="stage"><canvas id="c"></canvas></div>
+<div id="top" class="panel">
+  <h1>Mechagame · pohyb</h1>
+  <div class="stat"><span>Tah</span><b id="turn">1</b></div>
+  <div class="stat"><span>BP</span><b id="mp">4/4</b></div>
+  <div class="stat"><span>Teplo</span><div id="heatwrap"><div id="heatbar"></div></div><b id="heatv">0 %</b></div>
+  <div class="stat"><span>Hex</span><b id="pos"></b></div>
+  <div class="stat"><span>Čelem</span><b id="face"></b></div>
+  <div class="stat"><span>Přesnost</span><b id="acc">0 %</b></div>
+  <div class="stat"><span>Obrana</span><b id="def">+0</b></div>
+  <div class="stat"><span>Pády</span><b id="dmg">0</b></div>
+  <div id="heatwarn"></div>
+</div>
+<div id="info" class="panel"></div>
+<div id="cam">
+  <button id="camL" title="Otočit kameru doleva">⟲</button>
+  <button id="camR" title="Otočit kameru doprava">⟳</button>
+  <button id="camC" title="Vycentrovat na mecha">Na mecha</button>
+</div>
+<div id="hint">Klepni na hex = náhled trasy · druhé klepnutí = pohyb · Shift+klepnutí = průchozí bod · tažení = posun · kolečko = zoom</div>
+<div id="ui" class="panel">
+  <div class="row"><span class="lbl">Mech</span>
+    <button data-kind="light">Lehký mech</button>
+    <button data-kind="heavy" class="on">Těžký mech</button>
+  </div>
+  <div class="row"><span class="lbl">Pohyb</span>
+    <button data-mode="walk" class="on">Chůze 4</button>
+    <button data-mode="run">Běh 6</button>
+    <button data-mode="jump">Skok 3</button>
+  </div>
+  <div class="row"><span class="lbl"></span><span id="modelock" class="note" style="display:none"></span></div>
+  <div class="row">
+    <button id="hold">Držet natočení (couvání): vyp.</button>
+  </div>
+  <div class="row" id="standrow">
+    <button id="stand" class="primary" style="display:none">Vstát</button>
+  </div>
+  <div class="row">
+    <button id="go" class="primary" disabled>Jít</button>
+    <button id="wp" disabled>Přidat průchozí bod</button>
+  </div>
+  <div class="row">
+    <button id="cancel" disabled>Zrušit trasu</button>
+    <button id="facing">Natočení</button>
+    <button id="next">Nový tah</button>
+  </div>
+  <div class="row"><span class="lbl">Trup</span>
+    <button id="tl">⟲ −60°</button>
+    <button id="tc"><span id="twistv">0°</span></button>
+    <button id="tr">+60° ⟳</button>
+  </div>
+  <div class="legend">
+    <span><i style="background:#4fd1ff"></i>dosah</span>
+    <span><i style="background:#ffb13b"></i>jen během</span>
+    <span><i style="background:#c58bff"></i>skok</span>
+    <span><i style="background:#fff27a"></i>cíl</span>
+    <span><i style="background:#ff7a1a"></i>riziko pádu</span>
+    <span><i style="background:#ffb020"></i>test: uklouznutí</span>
+    <span><i style="background:#ff3b6b"></i>test: pád</span>
+    <span><i style="background:#9fffe0"></i>konečné natočení</span>
+  </div>
+</div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
