@@ -40,4 +40,17 @@ export const ACC_NONE = '0 %';
 export const DEFENSE_HEXES_PER_BONUS = 2;
 
 // Visual size of both mechs relative to the terrain. 1 = original prototype size.
-export const MECH_SCALE = 0.5;
+export const MECH_SCALE_MIN = 0.5;
+export const MECH_SCALE_MAX = 1;
+export const MECH_SCALE_STEP = 0.05;
+export const MECH_SCALE_DEFAULT = 0.75;
+export let MECH_SCALE = MECH_SCALE_DEFAULT;
+
+export function setMechScaleValue(v) {
+  const n = Math.round(Number(v) / MECH_SCALE_STEP) * MECH_SCALE_STEP;
+  MECH_SCALE = Math.min(MECH_SCALE_MAX, Math.max(MECH_SCALE_MIN, n));
+  return MECH_SCALE;
+}
+
+// Durations stretch as the mech shrinks so step cadence stays like the full-size mech.
+export function mechTime(seconds) { return seconds / MECH_SCALE; }

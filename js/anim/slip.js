@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { MECH_SCALE } from '../data/rules.js';
+import { MECH_SCALE, mechTime } from '../data/rules.js';
 import { dirAngle, shortAngle } from '../core/hex.js';
 import { rt } from '../core/runtime.js';
 import { S } from '../core/state.js';
@@ -63,7 +63,10 @@ function planSlip(a) {
   const dist = (rt.mech.kind === 'light' ? 1.35 : 1.15) * MECH_SCALE;
   a.slideEnd = a.slideStart.clone().addScaledVector(fwd, dist);
   placeOnGround(a.slideEnd, a.slideLeg);
-  a.dur = SLIP_DUR;
+  a.slideT = mechTime(SLIDE_T);
+  a.holdT = mechTime(HOLD_T);
+  a.recoverT = mechTime(RECOVER_T);
+  a.dur = a.slideT + a.holdT + a.recoverT;
   a.planned = true;
   a.recover = null;
 }
@@ -99,9 +102,9 @@ export function updateSlip(a, dt) {
   a.t += dt;
   const t = a.t;
 
-  if (t < SLIDE_T) {
+  if (t < a.slideT) {
     rt.slipPhase = 'slide';
-    const u = smooth(t / SLIDE_T);
+    const u = smooth(t / a.slideT);
     const pos = a.slideStart.clone().lerp(a.slideEnd, u);
     placeOnGround(pos, a.slideLeg);
     setFoot(a.slideLeg, pos, a.yaw0);
@@ -109,7 +112,7 @@ export function updateSlip(a, dt) {
     rt.mech.root.rotation.y = a.yaw0;
     rt.slipDrop = dropForFeet() * u;
     rt.slipPitch = 0.32 * u;
-  } else if (t < SLIDE_T + HOLD_T) {
+  } else if (t < a.slideT + a.holdT) {
     rt.slipPhase = 'hold';
     setFoot(a.slideLeg, a.slideEnd, a.yaw0);
     setFoot(a.rearLeg, a.rearPos, a.yaw0);
@@ -119,7 +122,7 @@ export function updateSlip(a, dt) {
   } else {
     rt.slipPhase = 'recover';
     if (!a.recover) planRecover(a);
-    const u = Math.min(1, (t - SLIDE_T - HOLD_T) / RECOVER_T);
+    const u = Math.min(1, (t - a.slideT - a.holdT) / a.recoverT);
     const yaw = a.yaw0 + shortAngle(a.yaw1 - a.yaw0) * smooth(u);
     rt.mech.root.rotation.y = yaw;
     // two slow steps: rear foot first, then the foot that slid forward

@@ -21,6 +21,9 @@ canvas { width:100%; height:100%; display:block; touch-action:none; }
 #ui { left:8px; right:8px; bottom:calc(8px + env(safe-area-inset-bottom)); padding:8px; display:grid; gap:6px; }
 .row { display:flex; gap:5px; align-items:center; }
 .lbl { font-size:11px; color:var(--muted); width:46px; flex:none; }
+.scale-row .lbl { width:auto; min-width:92px; }
+.scale-row input[type=range] { flex:1; min-width:0; accent-color:var(--on); }
+.scale-row b { font-variant-numeric:tabular-nums; width:36px; text-align:right; font-size:13px; }
 button { flex:1; min-height:38px; border:0; border-radius:8px; background:var(--btn); color:var(--txt); font-size:13.5px; padding:5px 6px; cursor:pointer; white-space:nowrap; }
 button.on { background:var(--on); color:#1a1208; font-weight:600; }
 button:disabled { opacity:.4; cursor:default; }

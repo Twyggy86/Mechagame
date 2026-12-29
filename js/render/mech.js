@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { MECH } from '../data/mechs.js';
-import { MECH_SCALE } from '../data/rules.js';
+import { MECH_SCALE, setMechScaleValue } from '../data/rules.js';
 import { dirAngle, hexToWorld } from '../core/hex.js';
 import { rt } from '../core/runtime.js';
 import { S } from '../core/state.js';
@@ -41,6 +41,12 @@ export function spawnMech(kind) {
 export function placeMechAt(h) {
   const p = hexToWorld(h.q, h.r);
   rt.mech.root.position.set(p.x, topY(h), p.z);
+}
+
+export function applyMechScale(v) {
+  const scale = setMechScaleValue(v);
+  if (rt.mech) rt.mech.root.scale.setScalar(scale);
+  return scale;
 }
 
 export function placeMechAtStart() {

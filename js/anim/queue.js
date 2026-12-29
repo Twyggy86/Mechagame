@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { MECH_SCALE } from '../data/rules.js';
+import { MECH_SCALE, mechTime } from '../data/rules.js';
 import { DIR_NAMES, dirAngle, hexDist, hexToWorld, shortAngle } from '../core/hex.js';
 import { rt } from '../core/runtime.js';
 import { S, facingLocked, remaining, standCost } from '../core/state.js';
@@ -51,7 +51,7 @@ export function updateAnim(dt) {
   } else if (a.type === 'step') {
     const pa = hexToWorld(a.a.q, a.a.r), pb = hexToWorld(a.b.q, a.b.r);
     const len = Math.hypot(pb.x - pa.x, pb.z - pa.z);
-    const speed = a.run ? RUN_SPEED : WALK_SPEED;
+    const speed = (a.run ? RUN_SPEED : WALK_SPEED) * MECH_SCALE;
     if (a.t === 0) {
       a.yaw = a.hold ? dirAngle(S.facing) : dirAngle(a.dir);
       a.axis = new THREE.Vector3(pb.x - pa.x, 0, pb.z - pa.z).normalize();
@@ -74,7 +74,7 @@ export function updateAnim(dt) {
     onArrive(a);
   } else if (a.type === 'jump') {
     const pa = hexToWorld(a.a.q, a.a.r), pb = hexToWorld(a.b.q, a.b.r);
-    a.t += dt / a.dur;
+    a.t += dt / mechTime(a.dur);
     const u = Math.min(1, a.t);
     const x = pa.x + (pb.x - pa.x) * u, z = pa.z + (pb.z - pa.z) * u;
     const apex = (2.4 + hexDist(a.a, a.b) * 0.7) * MECH_SCALE;
@@ -93,7 +93,7 @@ export function updateAnim(dt) {
   } else if (a.type === 'fall') {
     if (a.from === undefined) { a.from = rt.mech.root.rotation.y; a.delta = shortAngle(a.to - a.from); captureFeet(); spawnDust(10); }
     a.t += dt;
-    const u = Math.min(1, a.t / a.dur);
+    const u = Math.min(1, a.t / mechTime(a.dur));
     // accelerate as it topples
     rt.fallPose = u * u;
     rt.mech.root.rotation.y = a.from + a.delta * smooth(Math.min(1, u * 1.3));
@@ -102,7 +102,7 @@ export function updateAnim(dt) {
   } else if (a.type === 'standup') {
     if (a.from === undefined) { a.from = rt.mech.root.rotation.y; a.delta = shortAngle(dirAngle(S.facing) - a.from); }
     a.t += dt;
-    const u = Math.min(1, a.t / a.dur);
+    const u = Math.min(1, a.t / mechTime(a.dur));
     // 0..0.55: roll back upright into a crouch; 0.55..1: rise from the crouch
     if (u < 0.55) { const q = u / 0.55; rt.fallPose = 1 - smooth(q); rt.crouchPose = smooth(q); }
     else { const q = (u - 0.55) / 0.45; rt.fallPose = 0; rt.crouchPose = 1 - smooth(q); }
@@ -116,6 +116,6 @@ export function updateAnim(dt) {
   } else if (a.type === 'settle') {
     a.t += dt;
     rt.walkWeight = Math.max(0, rt.walkWeight - dt * 4);
-    if (a.t >= a.dur) { rt.anims.shift(); rt.walkWeight = 0; finishMove(); }
+    if (a.t >= mechTime(a.dur)) { rt.anims.shift(); rt.walkWeight = 0; finishMove(); }
   }
 }

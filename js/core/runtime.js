@@ -47,4 +47,5 @@ export const rt = {
   forcedRoll: null,
   raycaster: new THREE.Raycaster(),
   refreshOverlays: null,
+  pendingScale: null,
 };
