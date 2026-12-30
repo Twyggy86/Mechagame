@@ -1,6 +1,9 @@
 export const id = 'shutdown';
 export const label = 'Odstavení + nahození';
+export const cyclic = false;
+export const markers = [{ name: 'exitOk', t: 1 }];
 export const defaults = { fade: 1, sag: 0.06, pitch: 0.52 };
+export function sync(ctx) { return { phase: ctx.shutPose || 0, swing: null, stance: null, cyclic: false }; }
 
 export function sample(t, params, ctx) {
   const crouch = ctx.shutPose || 0;

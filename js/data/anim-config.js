@@ -55,6 +55,10 @@ export const ANIM_DEFAULT = {
     lateral: 0.05,
     armSwing: 0.10,
     jumpLift: 0.35,
+    transition: {
+      blendTime: 0.25,
+      pairs: { 'walk>slip': 0.22, 'run>slip': 0.18, 'jump>slip': 0.2, 'walk>run': 0.25 },
+    },
   },
   keys: { limp: limpKeys(), walk: walkKeys() },
 };

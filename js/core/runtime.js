@@ -63,6 +63,8 @@ export const rt = {
   gaitStrafe: false,
   clipId: null,
   clipBlend: 1,
+  pendingTransition: null,
+  transitionAt: 0,
   limpPhase: null,
   limpDrag: false,
   limpImpact: 0,

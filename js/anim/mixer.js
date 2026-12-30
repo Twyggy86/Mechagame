@@ -6,6 +6,7 @@ import { rt } from '../core/runtime.js';
 import { S, legDmgIndex } from '../core/state.js';
 import { spawnDust } from './smoke.js';
 import { clipById } from './clips/registry.js';
+import { blendTime, matchEntry, resolveClip } from './transition.js';
 
 // Chooses the active clip, samples it, and layers idle, bob, arms and effects.
 export function mixPose(t, dt) {
@@ -22,6 +23,7 @@ export function mixPose(t, dt) {
   if (rt.idleAmp == null) rt.idleAmp = 1;
   rt.idleAmp += ((still ? 0 : 1) - rt.idleAmp) * Math.min(1, dt / Math.max(0.05, ANIM.shared.idleFade));
   if (rt.restartJolt > 0) rt.restartJolt = Math.max(0, rt.restartJolt - dt);
+  if (!rt.arcActive) rt.turnLean += (0 - (rt.turnLean || 0)) * Math.min(1, dt * bob.leanRate);
 
   const ctx = {
     t, dt, ph, gaitDist: rt.gaitDist, walkWeight: w, stride, scale: MECH_SCALE,
@@ -34,9 +36,16 @@ export function mixPose(t, dt) {
     slipDrop: rt.slipDrop, slipPitch: rt.slipPitch, footfall: false, limpLand: false,
   };
 
-  const clipId = pickClip(controlled, limpIdx, w);
-  if (clipId !== rt.clipId) { rt.prevClip = rt.clipId; rt.clipId = clipId; rt.clipBlend = 0; }
-  rt.clipBlend = Math.min(1, (rt.clipBlend || 0) + dt / 0.12);
+  const wanted = pickClip(controlled, limpIdx, w);
+  const clipId = resolveClip(wanted, ctx);
+  if (clipId !== rt.clipId) {
+    matchEntry(rt.clipId || clipId, clipId, ctx);
+    rt.prevClip = rt.clipId;
+    rt.clipId = clipId;
+    rt.inertial = null;
+    rt.clipBlend = 0;
+    ctx.ph = (rt.gaitDist / cyc) * Math.PI * 2 + spec.gaitPhase;
+  }
 
   const contact = Math.floor(ph / Math.PI);
   if (limpIdx < 0 && w > 0.6 && contact !== rt.lastContact) {
@@ -71,8 +80,8 @@ export function mixPose(t, dt) {
   const pose = {
     clipId,
     pelvis: { x: 0, y: 0, z: 0 },
-    pelvisRoll: 0,
-    torso: { pitch: 0, roll: rt.turnLean || 0, yaw: rt.twistVis },
+    pelvisRoll: rt.turnLean || 0,
+    torso: { pitch: 0, roll: 0, yaw: rt.twistVis },
     arms: [0, 0],
     feet: sampled.feet,
     useFootCtl: !!sampled.useFootCtl || controlled,
@@ -80,7 +89,7 @@ export function mixPose(t, dt) {
     fallPose: rt.fallPose,
   };
 
-  const slipFade = rt.slipPhase ? Math.max(0, 1 - (rt.slipBlend || 0)) : 1;
+  const slipFade = 1;
   pose.pelvis.y += idle.pelvis.y * (1 - w);
   pose.arms = idle.arms.map(v => v * (1 - w));
 
@@ -129,7 +138,58 @@ export function mixPose(t, dt) {
   pose.stride = stride;
   pose.limpIdx = limpIdx;
   pose.sampled = sampled;
+  applyInertia(pose, dt);
   return pose;
+}
+
+function channels(pose) {
+  const feet = pose.feet || [{ dz: 0, lift: 0 }, { dz: 0, lift: 0 }];
+  return [
+    pose.pelvis.x, pose.pelvis.y, pose.pelvis.z, pose.pelvisRoll,
+    pose.torso.pitch, pose.torso.roll, pose.torso.yaw,
+    pose.arms[0], pose.arms[1],
+    feet[0]?.dz || 0, feet[0]?.lift || 0, feet[1]?.dz || 0, feet[1]?.lift || 0,
+  ];
+}
+
+function writeChannels(pose, v) {
+  pose.pelvis.x = v[0]; pose.pelvis.y = v[1]; pose.pelvis.z = v[2]; pose.pelvisRoll = v[3];
+  pose.torso.pitch = v[4]; pose.torso.roll = v[5]; pose.torso.yaw = v[6];
+  pose.arms[0] = v[7]; pose.arms[1] = v[8];
+  if (pose.feet) {
+    pose.feet[0].dz = v[9]; pose.feet[0].lift = Math.max(0, v[10]);
+    pose.feet[1].dz = v[11]; pose.feet[1].lift = Math.max(0, v[12]);
+    if (pose.feet[0].lift < 0.01) pose.feet[0].lift = 0;
+    if (pose.feet[1].lift < 0.01) pose.feet[1].lift = 0;
+  }
+}
+
+function decay(x0, v0, t, T) {
+  if (t >= T || T <= 0) return 0;
+  const omega = 5 / T;
+  return (x0 + (v0 + omega * x0) * t) * Math.exp(-omega * t);
+}
+
+function applyInertia(pose, dt) {
+  const now = channels(pose);
+  if (rt.prevClip && rt.clipBlend === 0 && rt.rendered) {
+    const prev = rt.rendered;
+    const prev2 = rt.renderedPrev || prev;
+    rt.inertial = {
+      t: 0,
+      T: blendTime(rt.prevClip, pose.clipId),
+      x0: now.map((v, i) => prev[i] - v),
+      v0: now.map((v, i) => ((prev[i] - prev2[i]) / Math.max(dt, 1e-3)) - 0),
+    };
+  }
+  if (rt.inertial) {
+    rt.inertial.t += dt;
+    const out = now.map((v, i) => v + decay(rt.inertial.x0[i], rt.inertial.v0[i], rt.inertial.t, rt.inertial.T));
+    writeChannels(pose, out);
+    if (rt.inertial.t >= rt.inertial.T) rt.inertial = null;
+  }
+  rt.renderedPrev = rt.rendered;
+  rt.rendered = channels(pose);
 }
 
 function pickClip(controlled, limpIdx, w) {
