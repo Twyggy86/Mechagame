@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { MECH_SCALE, MOVE_SPEED } from './data/rules.js';
 import { dirAngle, hexToWorld } from './core/hex.js';
 import { rt } from './core/runtime.js';
-import { S, remaining } from './core/state.js';
+import { S, remaining, legDmgIndex } from './core/state.js';
 import { H, hexes, topY } from './core/world.js';
 import { riskChance, setRoll } from './rules/falls.js';
 import { stepCost } from './rules/movement.js';
@@ -98,7 +98,7 @@ window.__proto = {
       pelvisY: rt.mech.pelvis.position.y, arc: !!rt.arcActive,
       torsoRoll: rt.mech.torso.rotation.z, limpPhase: rt.limpPhase, limpDrag: !!rt.limpDrag,
       sparks: rt.sparks.length, wisps: rt.wisps.length,
-      knee: (() => { const i = rt.mech.legs.findIndex(L => S.legDmg[L.side < 0 ? 0 : 1] >= 80 && S.legDmg[L.side < 0 ? 0 : 1] < 100); if (i < 0) return null; const p = new THREE.Vector3(); rt.mech.legs[i].knee.getWorldPosition(p); return p.toArray(); })(),
+      knee: (() => { const i = rt.mech.legs.findIndex(L => S.legDmg[legDmgIndex(L.side)] >= 80 && S.legDmg[legDmgIndex(L.side)] < 100); if (i < 0) return null; const p = new THREE.Vector3(); rt.mech.legs[i].knee.getWorldPosition(p); return p.toArray(); })(),
       outlineCount: rt.reachOutline ? rt.reachOutline.children.length : 0,
       stripeCount: [...rt.hexViews.values()].filter(v => v.stripes && v.stripes.visible).length,
       feet: rt.mech.legs.map((L, i) => { const p = new THREE.Vector3(); L.ankle.getWorldPosition(p); return { p: p.toArray(), ctl: rt.footCtl[i] ? rt.footCtl[i].pos.toArray() : null }; }),

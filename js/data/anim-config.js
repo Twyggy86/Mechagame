@@ -5,7 +5,7 @@ const limpKeys = () => ([
   { id: 'krok', t: 0.00, pelvis: 0.00, roll: 0, pitch: 0, healthyLift: 0.00, damagedLift: 0, healthyFwd: -0.28, damagedFwd: 0.00 },
   { id: 'zdvih', t: 0.16, pelvis: 0.03, roll: 4, pitch: 0.02, healthyLift: 0.34, damagedLift: 0, healthyFwd: -0.05, damagedFwd: -0.08 },
   { id: 'dopad', t: 0.36, pelvis: -0.08, roll: 10, pitch: 0.04, healthyLift: 0.00, damagedLift: 0, healthyFwd: 0.32, damagedFwd: -0.22 },
-  { id: 'nejniz', t: 0.44, pelvis: -0.12, roll: 10, pitch: 0.05, healthyLift: 0.00, damagedLift: 0, healthyFwd: 0.22, damagedFwd: -0.28 },
+  { id: 'nejniz', t: 0.44, pelvis: -0.25, roll: 10, pitch: 0.05, healthyLift: 0.00, damagedLift: 0, healthyFwd: 0.22, damagedFwd: -0.28 },
   { id: 'tah', t: 0.62, pelvis: -0.05, roll: 5, pitch: 0.02, healthyLift: 0.00, damagedLift: 0, healthyFwd: 0.08, damagedFwd: -0.12 },
   { id: 'klid', t: 1.00, pelvis: 0.00, roll: 0, pitch: 0, healthyLift: 0.00, damagedLift: 0, healthyFwd: -0.28, damagedFwd: 0.00 },
 ]);
@@ -49,7 +49,7 @@ export const ANIM_DEFAULT = {
     limpShuffle: 1.4,
     limpImpact: 0.10,
     shuffleLift: 0.26,
-    sparkSize: 0.42,
+    sparkSize: 0.05,
     sparkCap: 28,
     wispCap: 8,
     lateral: 0.05,
@@ -84,8 +84,19 @@ function walk(obj, prefix, out) {
   return out;
 }
 
+export function exportAnim() {
+  return {
+    heavy: structuredClone(ANIM.heavy),
+    light: structuredClone(ANIM.light),
+    shared: structuredClone(ANIM.shared),
+    keys: structuredClone(ANIM.keys),
+  };
+}
+
 export function flattenAnim(src = ANIM) {
-  return walk(src, '', {});
+  const flat = walk(src, '', {});
+  for (const key of Object.keys(flat)) if (key.startsWith('clips.')) delete flat[key];
+  return flat;
 }
 
 export function changedAnim() {

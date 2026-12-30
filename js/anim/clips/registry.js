@@ -17,7 +17,8 @@ export const CLIPS = { idle, walk, run, back, strafe, turn, arc, limp, slip, fal
 export function registerClips() {
   ANIM.clips = {};
   for (const clip of Object.values(CLIPS)) {
-    ANIM.clips[clip.id] = { defaults: { ...clip.defaults }, keys: clip.keys ? clip.keys() : null, label: clip.label };
+    // Keys stay on ANIM.keys so the registry cannot drift from the live config.
+    ANIM.clips[clip.id] = { defaults: { ...clip.defaults }, label: clip.label };
   }
   return CLIPS;
 }

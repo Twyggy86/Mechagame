@@ -25,11 +25,15 @@ export const S = {
   fallSide: 1,
   damage: 0,             // placeholder fall damage counter
   needStand: false,      // fell last turn, must stand up first
-  legDmg: [0, 0],        // left, right leg damage 0-100
+  legDmg: [0, 0],        // left, right leg damage 0-100, pilot view facing forward
   facePreview: null,     // facing arrow waiting for a second click
   restartedTurn: false,  // jump blocked on the turn the reactor was restarted
 };
 
+// Model forward is +Z, so the pilot's left leg is local +X (side > 0).
+export function legDmgIndex(side) {
+  return side > 0 ? 0 : 1;
+}
 export function limping() {
   return S.legDmg.some(d => d >= LIMP_THRESHOLD && d < 100);
 }

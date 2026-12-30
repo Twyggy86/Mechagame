@@ -3,7 +3,7 @@ import { MECH } from '../data/mechs.js';
 import { ANIM } from '../data/anim-config.js';
 import { LIMP_THRESHOLD, MECH_SCALE } from '../data/rules.js';
 import { rt } from '../core/runtime.js';
-import { S } from '../core/state.js';
+import { S, legDmgIndex } from '../core/state.js';
 import { spawnDust } from './smoke.js';
 import { clipById } from './clips/registry.js';
 
@@ -17,7 +17,7 @@ export function mixPose(t, dt) {
   const ph = (rt.gaitDist / cyc) * Math.PI * 2 + spec.gaitPhase;
   const controlled = !!(rt.footCtl[0] || rt.footCtl[1]);
   const w = (controlled && !rt.slipPhase) ? 0 : rt.walkWeight;
-  const limpIdx = m.legs.findIndex(L => S.legDmg[L.side < 0 ? 0 : 1] >= LIMP_THRESHOLD && S.legDmg[L.side < 0 ? 0 : 1] < 100);
+  const limpIdx = m.legs.findIndex(L => S.legDmg[legDmgIndex(L.side)] >= LIMP_THRESHOLD && S.legDmg[legDmgIndex(L.side)] < 100);
   const still = S.shutdown || S.fallen || rt.fallPose > 0.15;
   if (rt.idleAmp == null) rt.idleAmp = 1;
   rt.idleAmp += ((still ? 0 : 1) - rt.idleAmp) * Math.min(1, dt / Math.max(0.05, ANIM.shared.idleFade));

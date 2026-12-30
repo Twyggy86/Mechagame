@@ -22,7 +22,7 @@ Laboratoř je na [https://twyggy86.github.io/Mechagame/anim-lab.html](https://tw
 
 Vyber klip a mecha TomCat nebo TinyCat. Přehrávání, smyčka, krokování snímků a rychlost 0,1× až 2× jsou v panelu. Posuvníky mění stejný objekt `ANIM` v `js/data/anim-config.js`, který čte i hra. Klíče kulhání a chůze jdou posunout v čase. Grafy dole ukazují výšku pánve, náklon, předklon a výšku chodidel.
 
-**Kopírovat nastavení** dá JSON do schránky. Celý export má tvar `{ "version": 1, "anim": { "heavy": ..., "light": ..., "shared": ..., "keys": { "limp": [...], "walk": [...] } } }`. Se zapnutou volbou Jen změněné hodnoty je tvar `{ "version": 1, "changed": { "shared.limpRollDeg": 12 } }`. **Vložit nastavení** načte takový JSON zpět. Ladění se ukládá do prohlížeče, **Obnovit výchozí** ho smaže. Hotové hodnoty pošli jako ten JSON.
+**Kopírovat nastavení** dá JSON do schránky. Celý export má tvar `{ "version": 1, "anim": { "heavy": ..., "light": ..., "shared": ..., "keys": { "limp": [...], "walk": [...] } } }`. Klíče jsou v exportu jen jednou, v `keys`. Se zapnutou volbou Jen změněné hodnoty je tvar `{ "version": 1, "changed": { "shared.limpRollDeg": 12 } }`. **Vložit nastavení** načte takový JSON zpět. Ladění se ukládá do prohlížeče, **Obnovit výchozí** ho smaže. Hotové hodnoty pošli jako ten JSON.
 
 ## Testy
 
