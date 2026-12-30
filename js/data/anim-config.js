@@ -75,6 +75,16 @@ export const ANIM_DEFAULT = {
     lateral: 0.05,
     armSwing: 0.10,
     jumpLift: 0.35,
+    steps: {
+      strideTol: 0.15,
+      closeDur: 0.38,
+      swingLift: 0.28,
+      edgeNudge: 0.42,
+      edgeRise: 0.28,
+      printY: 0.04,
+      pulseSpeed: 1.35,
+      pulseWidth: 0.22,
+    },
     transition: {
       blendTime: 0.25,
       pairs: { 'walk>slip': 0.22, 'run>slip': 0.18, 'jump>slip': 0.2, 'back>slip': 0.22, 'strafe>slip': 0.22, 'arc>slip': 0.2, 'limp>slip': 0.22, 'idle>slip': 0.18, 'slip>idle': 0.24, 'slip>walk': 0.22, 'walk>run': 0.25 },
