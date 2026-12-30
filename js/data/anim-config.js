@@ -78,11 +78,6 @@ export const ANIM_DEFAULT = {
     steps: {
       strideTol: 0.15,
       closeDur: 0.38,
-      startDur: 0.28,
-      halfStep: 0.5,
-      weightShift: 0.08,
-      weightDip: 0.04,
-      midLead: 0.08,
       swingLift: 0.28,
       edgeNudge: 0.42,
       edgeRise: 0.28,

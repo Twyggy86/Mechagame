@@ -9,6 +9,7 @@ import { applyTurnCooling, manualShutdown, shutdownMessage } from '../rules/heat
 import { addHeat } from '../rules/heat.js';
 import { fallenMessage } from '../rules/falls.js';
 import { queueGait, queueTurn } from '../anim/queue.js';
+import { planMove } from '../anim/steps/planner.js';
 import { releaseFeet } from '../anim/feet.js';
 import { placeMechAt, spawnMech } from '../render/mech.js';
 
@@ -151,6 +152,7 @@ export function confirmMove() {
       const dir = dirBetween(walks[0].from, walks[0].to);
       if (dir !== S.facing) queueTurn(dirAngle(dir), dir, false);
     }
+    rt.stepPlan = planMove(route, { mode, hold, endFacing: endFacing ?? undefined });
     queueGait(route, mode, hold, endFacing);
   }
   for (const en of jumps) {

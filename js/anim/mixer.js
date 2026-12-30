@@ -132,10 +132,6 @@ export function mixPose(t, dt) {
   pose.pelvisRoll += rt.sway.roll;
   pose.torso.roll += rt.sway.roll * 0.8;
   pose.torso.pitch += rt.sway.pitch;
-  if (rt.gaitPlanActive) {
-    pose.pelvis.x += rt.gaitShift || 0;
-    pose.pelvis.y -= rt.gaitDip || 0;
-  }
 
   const crouch = Math.max(S.fallen || rt.fallPose > 0.01 ? 0 : rt.shutPose, rt.crouchPose);
   pose.crouch = crouch;
