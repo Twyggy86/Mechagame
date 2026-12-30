@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { ANIM } from '../data/anim-config.js';
 import { LIMP_THRESHOLD, MECH_SCALE } from '../data/rules.js';
 import { rt } from '../core/runtime.js';
-import { S } from '../core/state.js';
+import { S, legDmgIndex } from '../core/state.js';
 
 function spawnPuff() {
   const m = rt.mech;
@@ -51,7 +51,7 @@ export function updateGlass() {
 function damagedLegIndex() {
   if (!rt.mech) return -1;
   return rt.mech.legs.findIndex(L => {
-    const d = S.legDmg[L.side < 0 ? 0 : 1];
+    const d = S.legDmg[legDmgIndex(L.side)];
     return d >= LIMP_THRESHOLD && d < 100;
   });
 }
@@ -61,9 +61,9 @@ function kneeWorld(out = new THREE.Vector3()) {
   if (idx < 0) return null;
   const L = rt.mech.legs[idx];
   L.knee.getWorldPosition(out);
-  // Push the effect out of the joint mesh so it stays visible at default zoom.
-  const side = new THREE.Vector3(L.side, 0.15, 0).applyQuaternion(rt.mech.root.quaternion);
-  out.addScaledVector(side, 0.28 * MECH_SCALE);
+  // Sit on the outer knee surface so the body can occlude the particles.
+  const side = new THREE.Vector3(L.side, 0.05, 0).applyQuaternion(rt.mech.root.quaternion);
+  out.addScaledVector(side, 0.16 * MECH_SCALE);
   return out;
 }
 
@@ -71,9 +71,8 @@ export function spawnSparks(n) {
   const knee = kneeWorld();
   if (!knee) return;
   for (let i = 0; i < n && rt.sparks.length < ANIM.shared.sparkCap; i++) {
-    const mat = new THREE.MeshBasicMaterial({ color: 0xfff6c2, transparent: true, opacity: 1, depthWrite: false, depthTest: false, fog: false });
+    const mat = new THREE.MeshBasicMaterial({ color: 0xfff6c2, transparent: true, opacity: 1, depthWrite: false, depthTest: true, fog: false });
     const mesh = new THREE.Mesh(rt.puffGeo, mat);
-    mesh.renderOrder = 5;
     mesh.position.copy(knee);
     mesh.position.x += (Math.random() - 0.5) * 0.08 * MECH_SCALE;
     mesh.position.z += (Math.random() - 0.5) * 0.08 * MECH_SCALE;
@@ -93,9 +92,8 @@ function spawnWisp() {
   if (rt.wisps.length >= ANIM.shared.wispCap) return;
   const knee = kneeWorld();
   if (!knee) return;
-  const mat = new THREE.MeshBasicMaterial({ color: 0xb7bdc2, transparent: true, opacity: 0.34, depthWrite: false, depthTest: false, fog: false });
+  const mat = new THREE.MeshBasicMaterial({ color: 0xb7bdc2, transparent: true, opacity: 0.34, depthWrite: false, depthTest: true, fog: false });
   const mesh = new THREE.Mesh(rt.puffGeo, mat);
-  mesh.renderOrder = 4;
   mesh.position.copy(knee);
   mesh.scale.set(0.07 * MECH_SCALE, 0.16 * MECH_SCALE, 0.07 * MECH_SCALE);
   rt.smokeGroup.add(mesh);
@@ -144,7 +142,7 @@ export function updateSparks(dt) {
 
 export function spawnDust(n) {
   for (let i = 0; i < n; i++) {
-    const mat = new THREE.MeshStandardMaterial({ color: 0xb9a98c, transparent: true, opacity: 0.6, flatShading: true, roughness: 1, depthWrite: false });
+    const mat = new THREE.MeshStandardMaterial({ color: 0xb9a98c, transparent: true, opacity: 0.6, flatShading: true, roughness: 1, depthWrite: false, depthTest: true });
     const mesh = new THREE.Mesh(rt.puffGeo, mat);
     const ang = Math.random() * Math.PI * 2, d = (0.6 + Math.random() * 1.2) * MECH_SCALE;
     mesh.position.set(rt.mech.root.position.x + Math.cos(ang) * d, rt.mech.root.position.y + (0.2 + Math.random() * 0.3) * MECH_SCALE, rt.mech.root.position.z + Math.sin(ang) * d);

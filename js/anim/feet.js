@@ -3,12 +3,12 @@ import { ANIM } from '../data/anim-config.js';
 import { MECH_SCALE, mechTime } from '../data/rules.js';
 import { shortAngle } from '../core/hex.js';
 import { rt } from '../core/runtime.js';
-import { S } from '../core/state.js';
+import { S, legDmgIndex } from '../core/state.js';
 import { LIMP_THRESHOLD } from '../data/rules.js';
 
 function Sleg(idx) {
   const side = rt.mech.legs[idx].side;
-  const d = S.legDmg[side < 0 ? 0 : 1];
+  const d = S.legDmg[legDmgIndex(side)];
   return d >= LIMP_THRESHOLD && d < 100;
 }
 import { groundAt } from '../core/world.js';

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ANIM, ANIM_DEFAULT, applyAnimJSON, changedAnim, resetAnim, resetGroup, sampleKeys } from '../data/anim-config.js';
+import { ANIM, ANIM_DEFAULT, applyAnimJSON, changedAnim, exportAnim, resetAnim, resetGroup, sampleKeys } from '../data/anim-config.js';
 import { MECH_SCALE } from '../data/rules.js';
 import { rt } from '../core/runtime.js';
 import { S } from '../core/state.js';
@@ -50,7 +50,7 @@ function loadSaved() {
     if (raw) applyAnimJSON(JSON.parse(raw));
   } catch (e) { /* keep defaults */ }
 }
-function save() { localStorage.setItem(STORE, JSON.stringify({ version: 1, anim: ANIM })); }
+function save() { localStorage.setItem(STORE, JSON.stringify({ version: 1, anim: exportAnim() })); }
 
 function spawn(next) {
   kind = next;
@@ -315,7 +315,7 @@ function bind() {
   document.getElementById('tread').onchange = (e) => { treadmill = e.target.checked; };
   document.getElementById('ghost').onchange = (e) => { ghostsOn = e.target.checked; if (!ghostsOn) { history.forEach(g => scene.remove(g)); history.length = 0; } };
   document.getElementById('copy').onclick = async () => {
-    const payload = document.getElementById('changedOnly').checked ? { version: 1, changed: changedAnim() } : { version: 1, anim: ANIM };
+    const payload = document.getElementById('changedOnly').checked ? { version: 1, changed: changedAnim() } : { version: 1, anim: exportAnim() };
     await navigator.clipboard.writeText(JSON.stringify(payload, null, 2));
   };
   document.getElementById('paste').onclick = async () => {
