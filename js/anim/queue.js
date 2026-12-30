@@ -9,162 +9,10 @@ import { S, facingLocked } from '../core/state.js';
 import { topY } from '../core/world.js';
 import { onArrive } from '../rules/falls.js';
 import { planShuffle, releaseFeet, smooth, updateShuffle } from './feet.js';
-import { planMove, sampleCurve } from './steps/planner.js';
 import { startSlip, updateSlip } from './slip/index.js';
 import { finishStandup, updateStandaloneFall, updateStandup } from './slip/fall.js';
 import { requestTransition } from './transition.js';
 
-
-function easeIn(u) { return u * u; }
-
-function pathProgress(plan, t) {
-  const closeAt = Math.max(0, plan.duration - (plan.closeDur || ANIM.shared.steps.closeDur));
-  if (!plan.steps.length) return 0;
-  if (t >= closeAt) return 1;
-  const steps = plan.steps;
-  let prevT = 0, prevD = 0;
-  for (let i = 0; i < steps.length; i++) {
-    const st = steps[i];
-    if (t <= st.time || i === steps.length - 1) {
-      const raw = Math.min(1, Math.max(0, (t - prevT) / Math.max(1e-4, st.time - prevT)));
-      const u = i === 0 ? easeIn(raw) : smooth(raw);
-      const dist = prevD + (st.dist - prevD) * u;
-      return plan.length > 1e-5 ? Math.min(1, dist / plan.length) : 1;
-    }
-    prevT = st.time;
-    prevD = st.dist;
-  }
-  return 1;
-}
-
-function placeRootOnPath(plan, s, holdYaw) {
-  const sample = sampleCurve(plan.curve, s * plan.length);
-  const x = s >= 1 ? plan.endCenter.x : sample.x;
-  const z = s >= 1 ? plan.endCenter.z : sample.z;
-  const y = s >= 1 ? plan.endCenter.y : sample.y;
-  rt.mech.root.position.set(x, y, z);
-  rt.mech.root.rotation.y = plan.hold ? holdYaw : sample.yaw;
-  return sample;
-}
-
-function updateGait(a, dt) {
-  const plan = a.plan;
-  if (!a.started) {
-    a.started = true;
-    a.t = 0;
-    a.next = 0;
-    rt.gaitPlanActive = true;
-    rt.gaitClose = false;
-    rt.planStride = plan.stride;
-    rt.stepPlan = plan;
-    releaseFeet();
-    requestTransition(plan.hold ? (plan.mode === 'walk' ? 'back' : 'walk') : (plan.mode === 'run' ? 'run' : 'walk'), 'now');
-  }
-  a.t += dt;
-  const closeAt = Math.max(0, plan.duration - (plan.closeDur || ANIM.shared.steps.closeDur));
-  const prevRoot = rt.mech.root.position.clone();
-  const s = pathProgress(plan, a.t);
-  const sample = placeRootOnPath(plan, s, a.yaw);
-  const ahead = sampleCurve(plan.curve, Math.min(plan.length, s * plan.length + 0.05));
-  const ax = ahead.x - sample.x, az = ahead.z - sample.z;
-  if (Math.hypot(ax, az) > 1e-4) rt.gaitAxis.set(ax, 0, az).normalize();
-  rt.planStride = plan.stride;
-
-  if (a.t >= closeAt) {
-    if (!a.closeFrom) {
-      a.closeFrom = [0, 1].map(i => {
-        const p = new THREE.Vector3();
-        rt.mech.legs[i].ankle.getWorldPosition(p);
-        return p;
-      });
-      rt.footCtl = a.closeFrom.map(p => ({ pos: p.clone(), yaw: rt.mech.root.rotation.y, pitch: 0 }));
-      rt.gaitClose = true;
-      a.yawClose = rt.mech.root.rotation.y;
-    }
-    const u = smooth(Math.min(1, (a.t - closeAt) / Math.max(1e-4, plan.closeDur || ANIM.shared.steps.closeDur)));
-    const yaw = plan.hold ? a.yaw : plan.closing[0].yaw;
-    placeRootOnPath(plan, 1, a.yaw);
-    rt.mech.root.rotation.y = a.yawClose + shortAngle(yaw - a.yawClose) * u;
-    for (let i = 0; i < 2; i++) {
-      const c = plan.closing[i];
-      const f = rt.footCtl[i];
-      const from = a.closeFrom[i];
-      f.pos.copy(from).lerp(new THREE.Vector3(c.x, c.y, c.z), u);
-      const lift = Math.sin(Math.PI * u);
-      const travel = Math.hypot(c.x - from.x, c.z - from.z);
-      if (travel > 0.04) f.pos.y = from.y + (c.y - from.y) * u + ANIM.shared.steps.swingLift * MECH_SCALE * lift * lift;
-      f.yaw = rt.mech.root.rotation.y;
-      f.pitch = travel > 0.04 ? -0.1 * Math.sin(Math.PI * u) : 0;
-    }
-  }
-
-  if (dt > 1e-4) rt.rootVel.set((rt.mech.root.position.x - prevRoot.x) / dt, 0, (rt.mech.root.position.z - prevRoot.z) / dt);
-  rt.gaitDist += Math.hypot(rt.mech.root.position.x - prevRoot.x, rt.mech.root.position.z - prevRoot.z);
-  rt.walkWeight = Math.min(1, rt.walkWeight + dt * 5);
-  rt.gaitRun = plan.mode === 'run';
-  rt.gaitBack = !!plan.hold;
-  rt.gaitStrafe = !!plan.hold && Math.abs(shortAngle(rt.mech.root.rotation.y - Math.atan2(rt.gaitAxis.x, rt.gaitAxis.z))) > 0.4 && Math.abs(shortAngle(rt.mech.root.rotation.y - Math.atan2(rt.gaitAxis.x, rt.gaitAxis.z))) < 2.6;
-
-  while (a.arrive < a.entries.length) {
-    const en = a.entries[a.arrive];
-    const last = a.arrive === a.entries.length - 1;
-    const need = last ? plan.length : (plan.arriveAt?.[a.arrive] ?? plan.length);
-    const reached = last ? s >= 1 : (s * plan.length) + 1e-4 >= need;
-    if (!reached) break;
-    a.arrive++;
-    onArrive({ en, mode: a.mode });
-    if (!rt.anims.includes(a)) {
-      rt.gaitPlanActive = false;
-      rt.gaitClose = false;
-      rt.planStride = 0;
-      return;
-    }
-    if (rt.moveCtx?.stopped) {
-      rt.gaitPlanActive = false;
-      rt.gaitClose = false;
-      rt.planStride = 0;
-      return;
-    }
-  }
-
-  if (a.t >= plan.duration) {
-    rt.mech.root.position.set(plan.endCenter.x, plan.endCenter.y, plan.endCenter.z);
-    rt.mech.root.rotation.y = dirAngle(plan.endFacing);
-    S.facing = plan.endFacing;
-    rt.restFeet = plan.closing.map(c => new THREE.Vector3(c.x, c.y, c.z));
-    rt.gaitPlanActive = false;
-    rt.gaitClose = false;
-    rt.planStride = 0;
-    releaseFeet();
-    rt.anims.shift();
-  }
-}
-
-function dirBetweenSafe(en) {
-  const pa = hexToWorld(en.from.q, en.from.r), pb = hexToWorld(en.to.q, en.to.r);
-  const ang = Math.atan2(pb.x - pa.x, pb.z - pa.z);
-  let best = 0, bd = Infinity;
-  for (let i = 0; i < 6; i++) {
-    const d = Math.abs(shortAngle(dirAngle(i) - ang));
-    if (d < bd) { bd = d; best = i; }
-  }
-  return best;
-}
-
-function liveFeet() {
-  return [0, 1].map(i => {
-    const p = new THREE.Vector3();
-    if (rt.footCtl[i]?.pos) p.copy(rt.footCtl[i].pos);
-    else rt.mech.legs[i].ankle.getWorldPosition(p);
-    return p;
-  });
-}
-
-export function queueGait(route, mode, hold, endFacing) {
-  const plan = planMove(route, { mode, hold, endFacing: endFacing ?? undefined, startFeet: liveFeet() });
-  rt.stepPlan = plan;
-  rt.anims.push({ type: 'gait', t: 0, plan, entries: route.entries.filter(en => !en.jump), arrive: 0, mode, yaw: rt.mech.root.rotation.y });
-}
 
 export function queueTurn(to, dir, manual) {
   rt.anims.push({ type: 'turn', to, t: 0, dir, manual: !!manual });
@@ -205,8 +53,7 @@ export function updateAnim(dt) {
   const a = rt.anims[0];
   rt.queueAge = (rt.queueAge || 0) + dt;
   if (rt.queueHead !== a) { rt.queueHead = a; rt.queueAge = 0; }
-  const stuckAfter = a.type === 'gait' ? Math.max(8, (a.plan?.duration || 0) + 2) : 8;
-  if (rt.queueAge > stuckAfter) {
+  if (rt.queueAge > 8) {
     rt.anims.length = 0;
     rt.slipPhase = null;
     S.busy = false;
@@ -314,8 +161,6 @@ export function updateAnim(dt) {
     rt.walkWeight = Math.min(1, rt.walkWeight + dt * 5);
     if (u >= 1) { a.done = true; rt.anims.shift(); }
     else if (a.t === 0) { /* yaw set above */ }
-  } else if (a.type === 'gait') {
-    updateGait(a, dt);
   } else if (a.type === 'arrive') {
     rt.anims.shift();
     onArrive(a);

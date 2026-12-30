@@ -94,7 +94,6 @@ export function slippingFoot(gait, a) {
   if (gait === 'stand' || gait === 'turn') {
     if (rt.lastMovedFoot === 0 || rt.lastMovedFoot === 1) return rt.lastMovedFoot;
   }
-  if (rt.stepPlan && (rt.landLeg === 0 || rt.landLeg === 1)) return rt.landLeg;
   if (rt.landLeg === 0 || rt.landLeg === 1) return rt.landLeg;
   return 0;
 }
