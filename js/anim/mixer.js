@@ -13,12 +13,12 @@ export function mixPose(t, dt) {
   const m = rt.mech;
   const spec = MECH[m.kind];
   const bob = ANIM[m.kind];
-  const stride = bob.stride * MECH_SCALE;
-  const strideScale = (rt.gaitBack || rt.gaitStrafe) ? ANIM.shared.backStride : 1;
+  const stride = (rt.planStride || bob.stride * MECH_SCALE);
+  const strideScale = rt.planStride ? 1 : ((rt.gaitBack || rt.gaitStrafe) ? ANIM.shared.backStride : 1);
   const cyc = stride * 2 * strideScale;
   const ph = (rt.gaitDist / cyc) * Math.PI * 2 + spec.gaitPhase;
   const controlled = !!(rt.footCtl[0] || rt.footCtl[1]);
-  const w = (controlled && !rt.slipPhase && !rt.gaitPlanActive) ? 0 : rt.walkWeight;
+  const w = (controlled && !rt.slipPhase && !rt.gaitClose) ? 0 : rt.walkWeight;
   const limpIdx = m.legs.findIndex(L => S.legDmg[legDmgIndex(L.side)] >= LIMP_THRESHOLD && S.legDmg[legDmgIndex(L.side)] < 100);
   const still = S.shutdown || S.fallen || rt.fallPose > 0.15;
   if (rt.idleAmp == null) rt.idleAmp = 1;
@@ -132,10 +132,6 @@ export function mixPose(t, dt) {
   pose.pelvisRoll += rt.sway.roll;
   pose.torso.roll += rt.sway.roll * 0.8;
   pose.torso.pitch += rt.sway.pitch;
-  if (rt.gaitPlanActive) {
-    pose.pelvis.x += rt.gaitShift || 0;
-    pose.pelvis.y -= rt.gaitDip || 0;
-  }
 
   const crouch = Math.max(S.fallen || rt.fallPose > 0.01 ? 0 : rt.shutPose, rt.crouchPose);
   pose.crouch = crouch;
@@ -207,7 +203,7 @@ function pickClip(controlled, limpIdx, w) {
   if (rt.slipPhase || rt.anims[0]?.type === 'slip') return 'slip';
   if (rt.fallPose > 0.01 || S.fallen || rt.anims[0]?.type === 'fall' || rt.anims[0]?.type === 'standup') return 'fall';
   if (rt.jumpLift > 0 || rt.anims[0]?.type === 'jump') return 'jump';
-  if (rt.shuffleActive || (controlled && !rt.gaitPlanActive)) return 'turn';
+  if (rt.shuffleActive || (controlled && !rt.gaitClose)) return 'turn';
   if (S.shutdown || rt.shutPose > 0.01) return 'shutdown';
   if (limpIdx >= 0 && w > 0.001) return 'limp';
   if (rt.arcActive) return 'arc';
