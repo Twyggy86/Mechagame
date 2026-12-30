@@ -253,6 +253,8 @@ export function planMove(route, opts = {}) {
   }
   const finalYaw = dirAngle(endFacing);
   const endHex = route.endHex || entries[entries.length - 1]?.to;
+  const startHex = entries[0]?.from;
+  const startCenter = startHex ? hexToWorld(startHex.q, startHex.r) : { x: curve[0]?.x || 0, z: curve[0]?.z || 0 };
   const endCenter = endHex ? hexToWorld(endHex.q, endHex.r) : sampleCurve(curve, length);
   const endSample = { x: endCenter.x, z: endCenter.z, hex: endHex, yaw: finalYaw };
   const closing = [0, 1].map(idx => {
@@ -277,6 +279,8 @@ export function planMove(route, opts = {}) {
   return {
     kind: 'gait', mode, hold, curve, steps, closing, stride, length, endFacing, limpIdx,
     startFeet, startDur: cfg().startDur, closeDur, closeBody,
+    startCenter: { x: startCenter.x, z: startCenter.z, y: startHex ? groundAt(startCenter.x, startCenter.z) : 0 },
+    endCenter: { x: endCenter.x, z: endCenter.z, y: endHex ? groundAt(endCenter.x, endCenter.z) : 0 },
     duration: t + closeDur, speed: walkSpeed,
   };
 }

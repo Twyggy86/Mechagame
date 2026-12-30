@@ -6,7 +6,7 @@ import { addHeat } from '../rules/heat.js';
 import { DIR_NAMES, dirAngle, hexDist, hexToWorld, shortAngle } from '../core/hex.js';
 import { rt } from '../core/runtime.js';
 import { S, facingLocked } from '../core/state.js';
-import { groundAt, topY } from '../core/world.js';
+import { topY } from '../core/world.js';
 import { onArrive } from '../rules/falls.js';
 import { planShuffle, releaseFeet, smooth, updateShuffle } from './feet.js';
 import { planMove, sampleCurve } from './steps/planner.js';
@@ -17,6 +17,37 @@ import { requestTransition } from './transition.js';
 
 function easeIn(u) { return u * u; }
 function easeOut(u) { return 1 - (1 - u) * (1 - u); }
+
+function pathProgress(plan, t) {
+  const startDur = plan.startDur || 0;
+  const closeAt = Math.max(startDur, plan.duration - (plan.closeDur || ANIM.shared.steps.closeDur));
+  if (t <= startDur || !plan.steps.length) return 0;
+  if (t >= closeAt) return 1;
+  const steps = plan.steps;
+  let prevT = startDur, prevD = 0;
+  for (let i = 0; i < steps.length; i++) {
+    const st = steps[i];
+    if (t <= st.time || i === steps.length - 1) {
+      const raw = Math.min(1, Math.max(0, (t - prevT) / Math.max(1e-4, st.time - prevT)));
+      const u = st.start ? easeIn(raw) : smooth(raw);
+      const dist = prevD + (st.dist - prevD) * u;
+      return plan.length > 1e-5 ? dist / plan.length : 1;
+    }
+    prevT = st.time;
+    prevD = st.dist;
+  }
+  return 1;
+}
+
+function placeRootOnPath(plan, s, holdYaw) {
+  const sample = sampleCurve(plan.curve, s * plan.length);
+  const x = s >= 1 ? plan.endCenter.x : sample.x;
+  const z = s >= 1 ? plan.endCenter.z : sample.z;
+  const y = s >= 1 ? plan.endCenter.y : sample.y;
+  rt.mech.root.position.set(x, y, z);
+  rt.mech.root.rotation.y = plan.hold ? holdYaw : sample.yaw;
+  return sample;
+}
 
 function updateGait(a, dt) {
   const plan = a.plan;
@@ -29,11 +60,6 @@ function updateGait(a, dt) {
       rt.mech.legs[i].ankle.getWorldPosition(p);
       return p;
     });
-    a.body0 = {
-      x: (a.feet[0].x + a.feet[1].x) * 0.5,
-      y: rt.mech.root.position.y,
-      z: (a.feet[0].z + a.feet[1].z) * 0.5,
-    };
     rt.footCtl = a.feet.map(p => ({ pos: p.clone(), yaw: rt.mech.root.rotation.y, pitch: 0 }));
     rt.gaitPlanActive = true;
     rt.stepPlan = plan;
@@ -45,7 +71,7 @@ function updateGait(a, dt) {
   const closeAt = Math.max(startDur, plan.duration - (plan.closeDur || ANIM.shared.steps.closeDur));
   const prevRoot = rt.mech.root.position.clone();
 
-  // Start: feet stay planted, weight shifts over the stance foot, then the first half step eases in.
+  // Weight shift moves the pelvis only. The root stays on the path, starting at the hex centre.
   if (a.t < startDur) {
     const u = smooth(a.t / Math.max(1e-4, startDur));
     const stance = steps[0] ? 1 - steps[0].foot : 0;
@@ -57,14 +83,15 @@ function updateGait(a, dt) {
       rt.footCtl[i].yaw = rt.mech.root.rotation.y;
       rt.footCtl[i].pitch = 0;
     }
-    rt.mech.root.position.set(a.body0.x, a.body0.y, a.body0.z);
+    placeRootOnPath(plan, 0, a.yaw);
     rt.walkWeight = Math.min(1, rt.walkWeight + dt * 3);
     return;
   }
 
   rt.gaitShift = 0;
   rt.gaitDip = 0;
-  const yawHold = plan.hold ? a.yaw : null;
+  const s = pathProgress(plan, a.t);
+  const sample = placeRootOnPath(plan, s, a.yaw);
 
   if (a.t < closeAt && steps.length) {
     while (a.next < steps.length && steps[a.next].time <= a.t) {
@@ -72,20 +99,13 @@ function updateGait(a, dt) {
       rt.landLeg = st.foot;
       rt.lastMovedFoot = st.foot;
       a.feet[st.foot] = new THREE.Vector3(st.x, st.y, st.z);
-      a.body0 = st.body || a.body0;
       a.next++;
     }
     const upcoming = steps[Math.min(a.next, steps.length - 1)];
     const prevT = a.next === 0 ? startDur : steps[a.next - 1].time;
     const raw = a.next < steps.length ? Math.min(1, (a.t - prevT) / Math.max(1e-4, upcoming.time - prevT)) : 1;
     const u = upcoming?.start ? easeIn(raw) : smooth(raw);
-    const fromBody = a.next === 0 ? a.body0 : (steps[a.next - 1].body || a.body0);
-    const toBody = upcoming?.body || fromBody;
-    const lead = Math.sin(Math.PI * u) * ANIM.shared.steps.midLead;
-    const yaw = yawHold ?? (upcoming?.yaw ?? rt.mech.root.rotation.y);
-    const bx = fromBody.x + (toBody.x - fromBody.x) * u + Math.sin(yaw) * lead;
-    const bz = fromBody.z + (toBody.z - fromBody.z) * u + Math.cos(yaw) * lead;
-    rt.mech.root.position.set(bx, groundAtSafe(bx, bz, fromBody.y), bz);
+    const yaw = plan.hold ? a.yaw : sample.yaw;
     rt.mech.root.rotation.y = yaw;
     for (let i = 0; i < 2; i++) {
       const f = rt.footCtl[i];
@@ -110,21 +130,16 @@ function updateGait(a, dt) {
     }
   } else {
     const u = easeOut(Math.min(1, (a.t - closeAt) / Math.max(1e-4, plan.closeDur || ANIM.shared.steps.closeDur)));
-    const fromBody = a.body0 || plan.closeBody;
-    const toBody = plan.closeBody;
-    const yaw = yawHold ?? plan.closing[0].yaw;
+    const yaw = plan.hold ? a.yaw : plan.closing[0].yaw;
     if (a.yawClose == null) a.yawClose = rt.mech.root.rotation.y;
-    rt.mech.root.position.set(
-      fromBody.x + (toBody.x - fromBody.x) * u,
-      fromBody.y + (toBody.y - fromBody.y) * u,
-      fromBody.z + (toBody.z - fromBody.z) * u,
-    );
+    // Closing keeps the root on the path end. Only the feet and facing ease into the stance.
+    placeRootOnPath(plan, 1, a.yaw);
     rt.mech.root.rotation.y = a.yawClose + shortAngle(yaw - a.yawClose) * u;
     for (let i = 0; i < 2; i++) {
       const c = plan.closing[i];
       const f = rt.footCtl[i];
       f.pos.copy(a.feet[i]).lerp(new THREE.Vector3(c.x, c.y, c.z), u);
-      f.yaw = yaw;
+      f.yaw = rt.mech.root.rotation.y;
       f.pitch = 0;
     }
   }
@@ -136,12 +151,11 @@ function updateGait(a, dt) {
   rt.gaitBack = !!plan.hold;
   rt.gaitStrafe = !!plan.hold;
 
-  const sample = { x: rt.mech.root.position.x, z: rt.mech.root.position.z };
   while (a.arrive < a.entries.length) {
     const en = a.entries[a.arrive];
     const dest = hexToWorld(en.to.q, en.to.r);
-    const planted = steps.some(st => !st.drag && st.time <= a.t && st.hex && st.hex.q === en.to.q && st.hex.r === en.to.r);
-    const reached = planted || Math.hypot(sample.x - dest.x, sample.z - dest.z) < 0.45;
+    const last = a.arrive === a.entries.length - 1;
+    const reached = Math.hypot(rt.mech.root.position.x - dest.x, rt.mech.root.position.z - dest.z) < 0.4 && (!last || s >= 1);
     if (!reached) break;
     a.arrive++;
     onArrive({ en, mode: a.mode });
@@ -156,8 +170,8 @@ function updateGait(a, dt) {
   }
 
   if (a.t >= plan.duration) {
-    rt.mech.root.position.set(plan.closeBody.x, plan.closeBody.y, plan.closeBody.z);
-    rt.mech.root.rotation.y = plan.closing[0].yaw;
+    rt.mech.root.position.set(plan.endCenter.x, plan.endCenter.y, plan.endCenter.z);
+    rt.mech.root.rotation.y = dirAngle(plan.endFacing);
     S.facing = plan.endFacing;
     for (let i = 0; i < 2; i++) {
       a.feet[i].set(plan.closing[i].x, plan.closing[i].y, plan.closing[i].z);
@@ -170,11 +184,6 @@ function updateGait(a, dt) {
     releaseFeet();
     rt.anims.shift();
   }
-}
-
-function groundAtSafe(x, z, fallback) {
-  const y = groundAt(x, z);
-  return Number.isFinite(y) ? y : fallback;
 }
 
 function dirBetweenSafe(en) {
