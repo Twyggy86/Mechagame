@@ -137,8 +137,9 @@ export function mixPose(t, dt) {
   pose.crouch = crouch;
   pose.crouchDrop = spec.crouchDrop;
   if (rt.fallPose > 0.001) {
-    pose.arms[0] -= rt.fallPose * 0.3;
-    pose.arms[1] -= rt.fallPose * 0.3;
+    const armFall = rt.fallPose * rt.fallPose * (3 - 2 * rt.fallPose);
+    pose.arms[0] -= armFall * 0.3;
+    pose.arms[1] -= armFall * 0.3;
   }
   pose.walkWeight = w;
   pose.stride = stride;

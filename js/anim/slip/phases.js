@@ -3,8 +3,9 @@ import { ANIM } from '../../data/anim-config.js';
 import { MECH_SCALE } from '../../data/rules.js';
 import { rt } from '../../core/runtime.js';
 import { groundAt } from '../../core/world.js';
-import { restFootWorld, smooth } from '../feet.js';
-import { counterLean, keyPose, yawToward } from './poses.js';
+import { smooth } from '../feet.js';
+import { restFootAt } from './fall.js';
+import { counterLean, keyPose, smoother, yawToward } from './poses.js';
 import { spawnSlipFx } from './terrain.js';
 
 function footY(idx, x, z) {
@@ -101,8 +102,8 @@ export function applyRecover(ctx, u, t) {
   rt.mech.root.rotation.y = yaw;
   const slipFrom = ctx.fromFeet[ctx.slipFoot].clone().addScaledVector(ctx.dir, ctx.dist);
   const braceFrom = (ctx.staggerTo || ctx.fromFeet[ctx.braceFoot]).clone();
-  const slipTo = restFootWorld(ctx.slipFoot, ctx.yaw1);
-  const braceTo = restFootWorld(ctx.braceFoot, ctx.yaw1);
+  const slipTo = restFootAt(ctx.slipFoot, ctx.yaw1);
+  const braceTo = restFootAt(ctx.braceFoot, ctx.yaw1);
   if (u < 0.5) {
     plant(ctx.slipFoot, slipFrom, ctx.yaw0, 0.04);
     stepFoot(braceFrom, braceTo, u / 0.5, ctx.braceFoot, yaw);
@@ -116,20 +117,50 @@ export function applyRecover(ctx, u, t) {
   rt.slipPhase = 'recover';
 }
 
-export function applyFallPhase(ctx, u, t) {
-  const e = smooth(u);
-  const pose = keyPose('fall', ctx.feel);
-  const lean = counterLean(ctx.dir, ctx.yaw0, pose.pitch, pose.roll);
-  const extra = ctx.dist * (1 + 0.2 * e);
-  plant(ctx.slipFoot, ctx.fromFeet[ctx.slipFoot].clone().addScaledVector(ctx.dir, extra), ctx.yaw0);
-  plant(ctx.braceFoot, ctx.fromFeet[ctx.braceFoot].clone().addScaledVector(ctx.dir, extra * 0.25), ctx.yaw0);
-  writeBody(ctx, pose.drop * (1 - e * 0.4), lean.pitch * (1 - e), lean.roll, pose.flail * (1 - e * 0.5), t);
-  rt.slipPhase = 'fall';
-  rt.fallPose = e * e;
+// One curve from the captured walk pose through the slide into the fallen rest.
+// Loss and fall share the same channels, so the phase join does not restart from a key pose.
+export function applyFallSequence(ctx, t) {
+  const total = Math.max(1e-4, ctx.lossT + ctx.fallT);
+  const u = Math.min(1, t / total);
+  const lossEnd = ctx.lossT / total;
+  const lossU = Math.min(1, u / Math.max(1e-4, lossEnd));
+  const fallU = u <= lossEnd ? 0 : (u - lossEnd) / Math.max(1e-4, 1 - lossEnd);
+  const lossE = smooth(lossU);
+  const fallE = fallU * fallU;
+  const fallS = smoother(fallU);
+  const yaw = yawToward(ctx.yaw0, ctx.yaw1, fallS);
+  const pose = keyPose('loss', ctx.feel);
+  const lean = counterLean(ctx.dir, yaw, pose.pitch, pose.roll);
+
+  const slide = ctx.dist * (lossE + 0.22 * fallE);
+  const slipPlant = ctx.fromFeet[ctx.slipFoot].clone().addScaledVector(ctx.dir, slide);
+  const bracePlant = ctx.fromFeet[ctx.braceFoot].clone().addScaledVector(ctx.dir, slide * 0.28 * fallE);
+  const slipRest = restFootAt(ctx.slipFoot, yaw);
+  const braceRest = restFootAt(ctx.braceFoot, yaw);
+  const slipPos = slipPlant.lerp(slipRest, fallS);
+  const bracePos = bracePlant.lerp(braceRest, fallS);
+  plant(ctx.slipFoot, slipPos, yaw, 0.08 * lossE * (1 - fallS));
+  plant(ctx.braceFoot, bracePos, yaw, 0);
+
+  const lossDrop = (-(ctx.fromBob || 0)) * (1 - lossE) + (pose.drop + pose.brace * 0.35) * lossE;
+  const drop = lossDrop * (1 - fallS);
+  const pitch = (ctx.fromPitch * (1 - lossE) + lean.pitch * lossE) * (1 - fallS);
+  const roll = (ctx.fromRoll * (1 - lossE) + lean.roll * lossE) * (1 - fallS);
+  writeBody(ctx, drop, pitch, roll, pose.flail * lossE * (1 - fallS), t);
+
+  rt.slipPhase = fallU > 0 ? 'fall' : 'loss';
+  rt.fallPose = fallE;
   rt.slipSlide = ctx.dir.clone();
-  if (!ctx.impactOnce && u > 0.55) {
+  rt.mech.root.rotation.y = yaw;
+
+  if (!ctx.fxOnce && lossU > 0.08) {
+    ctx.fxOnce = true;
+    spawnSlipFx(ctx.terrain, rt.footCtl[ctx.slipFoot].pos, ctx.dir, 1);
+  }
+  if (!ctx.impactOnce && fallU > 0.55) {
     ctx.impactOnce = true;
     rt.camShake = ctx.feel.shake * MECH_SCALE * 1.6;
     spawnSlipFx(ctx.terrain, rt.mech.root.position, ctx.dir, 1.3);
   }
+  return u >= 1;
 }

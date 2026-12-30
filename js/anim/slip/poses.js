@@ -73,3 +73,8 @@ export function keyPose(name, feel) {
 export function yawToward(from, to, u) {
   return from + shortAngle(to - from) * u;
 }
+
+export function smoother(u) {
+  const x = Math.max(0, Math.min(1, u));
+  return x * x * x * (x * (x * 6 - 15) + 10);
+}
