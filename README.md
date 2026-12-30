@@ -65,6 +65,8 @@ js/anim/slip/poses.js           klíčové pózy ve skluzové soustavě
 js/anim/slip/terrain.js         násobitel skluzu a částice podle terénu
 js/anim/slip/fall.js            pád na terén a vstávání
 js/anim/mixer.js                výběr klipu, vrstvení dechu, houpání, paží a efektů
+js/anim/steps/planner.js        plán kroků po křivce trasy, včetně závěrečného dokroku
+js/render/footprints.js         náhled stop, oblouk skoku a dopadové stopy
 js/anim/feet.js                 pokládání chodidel a přešlapování
 js/anim/twist.js                plynulé natočení trupu
 js/anim/queue.js                jen řazení klipů v čase
