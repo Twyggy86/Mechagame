@@ -49,7 +49,12 @@ export function resolveClip(wanted, ctx) {
   }
   const hit = when === 'now' || markerHit(outgoing, ctx, when) || (when === 'footfall' && (markerHit(outgoing, ctx, 'footfallL') || markerHit(outgoing, ctx, 'footfallR') || markerHit(outgoing, ctx, 'footfall')))
     || (when === 'midStance' && (markerHit(outgoing, ctx, 'midStanceL') || markerHit(outgoing, ctx, 'midStanceR') || markerHit(outgoing, ctx, 'midStance')));
-  if (!hit) return current;
+  if (!hit) {
+    if (rt.transitionWait == null) rt.transitionWait = ctx.t;
+    const gaitEnded = !rt.anims.some(an => an.type === 'step' || an.type === 'jump');
+    if (!gaitEnded && ctx.t - rt.transitionWait < 0.5) return current;
+  }
+  rt.transitionWait = null;
   rt.pendingTransition = null;
   rt.transitionAt = ctx.t;
   return wanted;
