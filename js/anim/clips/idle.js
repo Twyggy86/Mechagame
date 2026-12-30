@@ -2,7 +2,10 @@ import { ANIM } from '../../data/anim-config.js';
 
 export const id = 'idle';
 export const label = 'Klid';
+export const cyclic = true;
+export const markers = [{ name: 'exitOk', t: 0 }, { name: 'midStanceL', t: 0.5 }];
 export const defaults = { freq: 1.6, amp: 0.03, fade: 1 };
+export function sync() { return { phase: 0, swing: null, stance: null, cyclic: true }; }
 
 export function sample(t, params, ctx) {
   const p = { ...defaults, ...params, freq: ANIM.shared.idleFreq, amp: ANIM.shared.idleAmp };

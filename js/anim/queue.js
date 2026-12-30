@@ -10,6 +10,7 @@ import { topY } from '../core/world.js';
 import { onArrive } from '../rules/falls.js';
 import { captureFeet, planShuffle, releaseFeet, smooth, updateShuffle } from './feet.js';
 import { updateSlip } from './clips/slip.js';
+import { requestTransition } from './transition.js';
 import { spawnDust } from './smoke.js';
 
 
@@ -133,7 +134,15 @@ export function updateAnim(dt) {
     rt.gaitBack = !!a.hold;
     rt.gaitStrafe = !!a.hold && ((a.dir - S.facing + 6) % 6) !== 3;
     const bob = ANIM[rt.mech.kind];
-    const wantLean = rt.arcActive ? (a.run ? bob.leanRun : a.hold ? bob.leanBack : bob.leanWalk) * (rt.arcSide || 1) : 0;
+    // Lean into the curve: peak at mid-arc, zero on the straight approach and exit.
+    let arcS = 0;
+    if (rt.arcActive) {
+      if (next && next.dir !== a.dir && u > 1 - half) arcS = ((u - (1 - half)) / half) * 0.5;
+      else if (prevStep != null && prevStep !== a.dir && u < half) arcS = 0.5 + (u / half) * 0.5;
+    }
+    const curve = rt.arcActive ? Math.sin(Math.PI * Math.min(1, Math.max(0, arcS))) : 0;
+    const amp = a.run ? bob.leanRun : a.hold ? bob.leanBack : bob.leanWalk;
+    const wantLean = -amp * (rt.arcSide || 0) * curve;
     rt.turnLean += (wantLean - rt.turnLean) * Math.min(1, dt * bob.leanRate);
     rt.walkWeight = Math.min(1, rt.walkWeight + dt * 5);
     if (u >= 1) { a.done = true; rt.anims.shift(); }
@@ -157,8 +166,11 @@ export function updateAnim(dt) {
     rt.walkWeight = Math.max(0, rt.walkWeight - dt * 6);
     if (u >= 1) { rt.anims.shift(); rt.thrusters.visible = false; rt.jumpLift = 0; if (g) g.intensity = 0; rt.mech.root.position.y = topY(a.b); }
   } else if (a.type === 'slip') {
+    if (!a.armed) { requestTransition('slip', 'footfall'); a.armed = true; }
     // front split: one foot slides forward on the ground, hold, then step back together
-    if (updateSlip(a, dt)) rt.anims.shift();
+    if (rt.clipId === 'slip' || !rt.clipId) {
+      if (updateSlip(a, dt)) rt.anims.shift();
+    }
   } else if (a.type === 'fall') {
     if (a.from === undefined) {
       a.from = rt.mech.root.rotation.y; a.delta = shortAngle(a.to - a.from);

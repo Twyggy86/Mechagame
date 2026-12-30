@@ -10,6 +10,7 @@ import { releaseFeet } from '../anim/feet.js';
 import { updateDust, updateSmoke, updateSparks } from '../anim/smoke.js';
 import { dirAngle } from '../core/hex.js';
 import { CLIPS as CLIP_MODS } from '../anim/clips/registry.js';
+import { requestTransition } from '../anim/transition.js';
 
 const STORE = 'mechagame-anim';
 const CLIPS = [
@@ -214,6 +215,13 @@ function drawPlot() {
   for (const k of keys) ctx.fillRect(k.t * w - 1, 0, 2, 8 * devicePixelRatio);
   const play = (time / clipDuration()) * w;
   ctx.strokeStyle = '#fff'; ctx.beginPath(); ctx.moveTo(play, 0); ctx.lineTo(play, h); ctx.stroke();
+  if (rt.transitionAt) {
+    const x = Math.min(1, (rt.transitionAt % clipDuration()) / clipDuration()) * w;
+    ctx.strokeStyle = '#ff6a3a'; ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+  }
+  const markers = (CLIP_MODS[clip] || CLIP_MODS.walk).markers || [];
+  ctx.fillStyle = '#9ad';
+  for (const m of markers) ctx.fillRect(m.t * w - 1, h - 10, 2, 10);
 }
 
 const SLIDERS = {
@@ -323,6 +331,20 @@ function bind() {
     save(); renderSliders();
   };
   document.getElementById('resetAll').onclick = () => { resetAnim(); localStorage.removeItem(STORE); renderSliders(); };
+  const selB = document.getElementById('clipB');
+  for (const [id, name] of CLIPS) { const o = document.createElement('option'); o.value = id; o.textContent = name; selB.appendChild(o); }
+  document.getElementById('transMode').onclick = (e) => { e.target.classList.toggle('on'); };
+  document.getElementById('switchNow').onclick = () => {
+    const next = selB.value;
+    requestTransition(next === 'limpL' || next === 'limpR' ? 'limp' : next === 'shut' ? 'shutdown' : next, 'now');
+    clip = next;
+    resetClip();
+  };
+  document.getElementById('blend').oninput = (e) => {
+    ANIM.shared.transition.blendTime = Number(e.target.value);
+    document.getElementById('blendv').textContent = Number(e.target.value).toFixed(2).replace('.', ',') + ' s';
+    save();
+  };
   document.getElementById('toggle').onclick = () => document.getElementById('panel').classList.toggle('collapsed');
   let drag = null;
   canvas.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); });
