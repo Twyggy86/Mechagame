@@ -68,6 +68,7 @@ export const rt = {
   transitionWait: null,
   queueAge: 0,
   queueHead: null,
+  stanceLock: [null, null],
   transitionAt: 0,
   limpPhase: null,
   limpDrag: false,

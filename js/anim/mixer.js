@@ -14,7 +14,8 @@ export function mixPose(t, dt) {
   const spec = MECH[m.kind];
   const bob = ANIM[m.kind];
   const stride = bob.stride * MECH_SCALE;
-  const cyc = stride * 2;
+  const strideScale = (rt.gaitBack || rt.gaitStrafe) ? ANIM.shared.backStride : 1;
+  const cyc = stride * 2 * strideScale;
   const ph = (rt.gaitDist / cyc) * Math.PI * 2 + spec.gaitPhase;
   const controlled = !!(rt.footCtl[0] || rt.footCtl[1]);
   const w = (controlled && !rt.slipPhase) ? 0 : rt.walkWeight;
@@ -158,10 +159,9 @@ function writeChannels(pose, v) {
   pose.torso.pitch = v[4]; pose.torso.roll = v[5]; pose.torso.yaw = v[6];
   pose.arms[0] = v[7]; pose.arms[1] = v[8];
   if (pose.feet) {
-    pose.feet[0].dz = v[9]; pose.feet[0].lift = Math.max(0, v[10]);
-    pose.feet[1].dz = v[11]; pose.feet[1].lift = Math.max(0, v[12]);
-    if (pose.feet[0].lift < 0.01) pose.feet[0].lift = 0;
-    if (pose.feet[1].lift < 0.01) pose.feet[1].lift = 0;
+    // Planted feet stay where the gait put them. Inertialization must not slide them.
+    if ((pose.feet[0].lift || 0) >= 0.01) { pose.feet[0].dz = v[9]; pose.feet[0].lift = Math.max(0, v[10]); }
+    if ((pose.feet[1].lift || 0) >= 0.01) { pose.feet[1].dz = v[11]; pose.feet[1].lift = Math.max(0, v[12]); }
   }
 }
 

@@ -68,8 +68,22 @@ export function poseMech(t, dt) {
       const foot = pose.feet[idx];
       const gait = rest.clone().addScaledVector(rt.gaitAxis, foot.dz || 0);
       gait.y = groundAt(gait.x, gait.z) + L.ankleH * MECH_SCALE + (foot.lift || 0);
-      target = rest.clone().lerp(gait, pose.walkWeight);
+      const dragged = pose.clipId === 'limp' && idx === pose.limpIdx;
+      const planted = !dragged && (foot.lift || 0) < 0.01;
+      if (!rt.stanceLock) rt.stanceLock = [null, null];
+      if (planted) {
+        if (!rt.stanceLock[idx]) {
+          rt.stanceLock[idx] = gait.clone();
+          rt.stanceLock[idx].y = groundAt(gait.x, gait.z) + L.ankleH * MECH_SCALE;
+        }
+        target = rt.stanceLock[idx].clone();
+      } else {
+        rt.stanceLock[idx] = null;
+        target = rest.clone().lerp(gait, pose.walkWeight);
+      }
       pitch = (foot.pitch || 0) * pose.walkWeight;
+    } else if (rt.stanceLock) {
+      rt.stanceLock[idx] = null;
     }
     poseLegWorld(L, target, pitch, footYaw);
   });
