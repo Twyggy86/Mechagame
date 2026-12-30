@@ -47,9 +47,20 @@ export function finishMove() {
 export function updateAnim(dt) {
   if (!rt.anims.length) {
     // idle: fallen pose target
+    rt.queueAge = 0;
     return;
   }
   const a = rt.anims[0];
+  rt.queueAge = (rt.queueAge || 0) + dt;
+  if (rt.queueHead !== a) { rt.queueHead = a; rt.queueAge = 0; }
+  if (rt.queueAge > 8) {
+    rt.anims.length = 0;
+    rt.slipPhase = null;
+    S.busy = false;
+    rt.queueAge = 0;
+    rt.refreshOverlays();
+    return;
+  }
   if (a.type === 'turn') {
     if (!a.planned) planShuffle(a);
     if (a.dir !== undefined) S.facing = a.dir;
@@ -166,9 +177,16 @@ export function updateAnim(dt) {
     rt.walkWeight = Math.max(0, rt.walkWeight - dt * 6);
     if (u >= 1) { rt.anims.shift(); rt.thrusters.visible = false; rt.jumpLift = 0; if (g) g.intensity = 0; rt.mech.root.position.y = topY(a.b); }
   } else if (a.type === 'slip') {
-    if (!a.armed) { requestTransition('slip', 'footfall'); a.armed = true; }
+    if (!a.armed) {
+      const gaitLive = rt.anims.some(an => an.type === 'step');
+      requestTransition('slip', gaitLive && !a.fromJump ? 'footfall' : 'now');
+      a.armed = true;
+      a.wait = 0;
+    }
+    a.wait = (a.wait || 0) + dt;
     // front split: one foot slides forward on the ground, hold, then step back together
-    if (rt.clipId === 'slip' || !rt.clipId) {
+    if (rt.clipId === 'slip' || !rt.clipId || a.wait > 0.5) {
+      if (a.wait > 0.5) rt.clipId = 'slip';
       if (updateSlip(a, dt)) rt.anims.shift();
     }
   } else if (a.type === 'fall') {
