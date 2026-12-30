@@ -6,7 +6,7 @@ import { addHeat } from '../rules/heat.js';
 import { DIR_NAMES, dirAngle, hexDist, hexToWorld, shortAngle } from '../core/hex.js';
 import { rt } from '../core/runtime.js';
 import { S, facingLocked } from '../core/state.js';
-import { topY } from '../core/world.js';
+import { groundAt, topY } from '../core/world.js';
 import { onArrive } from '../rules/falls.js';
 import { planShuffle, releaseFeet, smooth, updateShuffle } from './feet.js';
 import { planMove, sampleCurve } from './steps/planner.js';
@@ -14,6 +14,9 @@ import { startSlip, updateSlip } from './slip/index.js';
 import { finishStandup, updateStandaloneFall, updateStandup } from './slip/fall.js';
 import { requestTransition } from './transition.js';
 
+
+function easeIn(u) { return u * u; }
+function easeOut(u) { return 1 - (1 - u) * (1 - u); }
 
 function updateGait(a, dt) {
   const plan = a.plan;
@@ -26,88 +29,152 @@ function updateGait(a, dt) {
       rt.mech.legs[i].ankle.getWorldPosition(p);
       return p;
     });
+    a.body0 = {
+      x: (a.feet[0].x + a.feet[1].x) * 0.5,
+      y: rt.mech.root.position.y,
+      z: (a.feet[0].z + a.feet[1].z) * 0.5,
+    };
     rt.footCtl = a.feet.map(p => ({ pos: p.clone(), yaw: rt.mech.root.rotation.y, pitch: 0 }));
     rt.gaitPlanActive = true;
     rt.stepPlan = plan;
+    requestTransition(plan.mode === 'run' ? 'run' : 'walk', 'now');
   }
   a.t += dt;
-  const closeAt = Math.max(0, plan.duration - ANIM.shared.steps.closeDur);
-  const travel = Math.min(1, a.t / Math.max(1e-4, closeAt));
-  const dist = plan.length * travel;
-  const sample = sampleCurve(plan.curve, dist);
-  const prev = rt.mech.root.position.clone();
-  rt.mech.root.position.set(sample.x, sample.y, sample.z);
-  if (dt > 1e-4) rt.rootVel.set((sample.x - prev.x) / dt, 0, (sample.z - prev.z) / dt);
-  rt.gaitDist += Math.hypot(sample.x - prev.x, sample.z - prev.z);
-  const yaw = plan.hold ? a.yaw : sample.yaw;
-  rt.mech.root.rotation.y = yaw;
-  if (!plan.hold && sample.hex) {
-    const dir = a.entries.find(en => en.to === sample.hex || (en.to.q === sample.hex.q && en.to.r === sample.hex.r));
-    if (dir) S.facing = dirBetweenSafe(dir);
-  }
-  rt.walkWeight = Math.min(1, rt.walkWeight + dt * 5);
-  rt.gaitRun = plan.mode === 'run';
-  rt.gaitBack = !!plan.hold;
-  rt.gaitStrafe = !!plan.hold;
-
   const steps = plan.steps;
-  while (a.next < steps.length && steps[a.next].time <= a.t) {
-    const st = steps[a.next];
-    rt.landLeg = st.foot;
-    rt.lastMovedFoot = st.foot;
-    a.feet[st.foot] = new THREE.Vector3(st.x, st.y, st.z);
-    a.next++;
+  const startDur = plan.startDur || 0;
+  const closeAt = Math.max(startDur, plan.duration - (plan.closeDur || ANIM.shared.steps.closeDur));
+  const prevRoot = rt.mech.root.position.clone();
+
+  // Start: feet stay planted, weight shifts over the stance foot, then the first half step eases in.
+  if (a.t < startDur) {
+    const u = smooth(a.t / Math.max(1e-4, startDur));
+    const stance = steps[0] ? 1 - steps[0].foot : 0;
+    const side = stance === 1 ? 1 : -1;
+    rt.gaitShift = side * ANIM.shared.steps.weightShift * u;
+    rt.gaitDip = ANIM.shared.steps.weightDip * u;
+    for (let i = 0; i < 2; i++) {
+      rt.footCtl[i].pos.copy(a.feet[i]);
+      rt.footCtl[i].yaw = rt.mech.root.rotation.y;
+      rt.footCtl[i].pitch = 0;
+    }
+    rt.mech.root.position.set(a.body0.x, a.body0.y, a.body0.z);
+    rt.walkWeight = Math.min(1, rt.walkWeight + dt * 3);
+    return;
   }
-  const upcoming = steps[Math.min(a.next, steps.length - 1)];
-  for (let i = 0; i < 2; i++) {
-    const f = rt.footCtl[i];
-    if (a.t >= closeAt) {
-      const u = smooth(Math.min(1, (a.t - closeAt) / Math.max(1e-4, ANIM.shared.steps.closeDur)));
-      const c = plan.closing[i];
-      f.pos.copy(a.feet[i]).lerp(new THREE.Vector3(c.x, c.y, c.z), u);
-      f.yaw = yaw + shortAngle(c.yaw - yaw) * u;
-      f.pitch = 0;
-    } else if (upcoming && upcoming.foot === i && a.next < steps.length) {
-      const prevT = a.next === 0 ? 0 : steps[a.next - 1].time;
-      const u = smooth(Math.min(1, (a.t - prevT) / Math.max(1e-4, upcoming.time - prevT)));
-      const from = a.feet[i];
-      f.pos.copy(from).lerp(new THREE.Vector3(upcoming.x, upcoming.y, upcoming.z), u);
-      const lift = Math.sin(Math.PI * u);
-      f.pos.y = from.y + (upcoming.y - from.y) * u + ANIM.shared.steps.swingLift * MECH_SCALE * lift * lift;
-      f.yaw = yaw;
-      f.pitch = -0.12 * Math.sin(Math.PI * u);
-      if (upcoming.drag) {
-        f.pos.y = upcoming.y;
+
+  rt.gaitShift = 0;
+  rt.gaitDip = 0;
+  const yawHold = plan.hold ? a.yaw : null;
+
+  if (a.t < closeAt && steps.length) {
+    while (a.next < steps.length && steps[a.next].time <= a.t) {
+      const st = steps[a.next];
+      rt.landLeg = st.foot;
+      rt.lastMovedFoot = st.foot;
+      a.feet[st.foot] = new THREE.Vector3(st.x, st.y, st.z);
+      a.body0 = st.body || a.body0;
+      a.next++;
+    }
+    const upcoming = steps[Math.min(a.next, steps.length - 1)];
+    const prevT = a.next === 0 ? startDur : steps[a.next - 1].time;
+    const raw = a.next < steps.length ? Math.min(1, (a.t - prevT) / Math.max(1e-4, upcoming.time - prevT)) : 1;
+    const u = upcoming?.start ? easeIn(raw) : smooth(raw);
+    const fromBody = a.next === 0 ? a.body0 : (steps[a.next - 1].body || a.body0);
+    const toBody = upcoming?.body || fromBody;
+    const lead = Math.sin(Math.PI * u) * ANIM.shared.steps.midLead;
+    const yaw = yawHold ?? (upcoming?.yaw ?? rt.mech.root.rotation.y);
+    const bx = fromBody.x + (toBody.x - fromBody.x) * u + Math.sin(yaw) * lead;
+    const bz = fromBody.z + (toBody.z - fromBody.z) * u + Math.cos(yaw) * lead;
+    rt.mech.root.position.set(bx, groundAtSafe(bx, bz, fromBody.y), bz);
+    rt.mech.root.rotation.y = yaw;
+    for (let i = 0; i < 2; i++) {
+      const f = rt.footCtl[i];
+      if (upcoming && upcoming.foot === i && a.next < steps.length) {
+        const from = a.feet[i];
+        f.pos.copy(from).lerp(new THREE.Vector3(upcoming.x, upcoming.y, upcoming.z), u);
+        if (!upcoming.drag) {
+          const lift = Math.sin(Math.PI * u);
+          f.pos.y = from.y + (upcoming.y - from.y) * u + ANIM.shared.steps.swingLift * MECH_SCALE * lift * lift;
+          f.pitch = -0.12 * Math.sin(Math.PI * u);
+        } else {
+          f.pos.y = upcoming.y;
+          f.pitch = 0;
+          rt.limpDrag = true;
+        }
+        f.yaw = yaw;
+      } else {
+        f.pos.copy(a.feet[i]);
+        f.yaw = yaw;
         f.pitch = 0;
-        rt.limpDrag = true;
       }
-    } else {
-      f.pos.copy(a.feet[i]);
+    }
+  } else {
+    const u = easeOut(Math.min(1, (a.t - closeAt) / Math.max(1e-4, plan.closeDur || ANIM.shared.steps.closeDur)));
+    const fromBody = a.body0 || plan.closeBody;
+    const toBody = plan.closeBody;
+    const yaw = yawHold ?? plan.closing[0].yaw;
+    if (a.yawClose == null) a.yawClose = rt.mech.root.rotation.y;
+    rt.mech.root.position.set(
+      fromBody.x + (toBody.x - fromBody.x) * u,
+      fromBody.y + (toBody.y - fromBody.y) * u,
+      fromBody.z + (toBody.z - fromBody.z) * u,
+    );
+    rt.mech.root.rotation.y = a.yawClose + shortAngle(yaw - a.yawClose) * u;
+    for (let i = 0; i < 2; i++) {
+      const c = plan.closing[i];
+      const f = rt.footCtl[i];
+      f.pos.copy(a.feet[i]).lerp(new THREE.Vector3(c.x, c.y, c.z), u);
       f.yaw = yaw;
       f.pitch = 0;
     }
   }
 
+  if (dt > 1e-4) rt.rootVel.set((rt.mech.root.position.x - prevRoot.x) / dt, 0, (rt.mech.root.position.z - prevRoot.z) / dt);
+  rt.gaitDist += Math.hypot(rt.mech.root.position.x - prevRoot.x, rt.mech.root.position.z - prevRoot.z);
+  rt.walkWeight = Math.min(1, rt.walkWeight + dt * 5);
+  rt.gaitRun = plan.mode === 'run';
+  rt.gaitBack = !!plan.hold;
+  rt.gaitStrafe = !!plan.hold;
+
+  const sample = { x: rt.mech.root.position.x, z: rt.mech.root.position.z };
   while (a.arrive < a.entries.length) {
     const en = a.entries[a.arrive];
     const dest = hexToWorld(en.to.q, en.to.r);
-    const reached = Math.hypot(sample.x - dest.x, sample.z - dest.z) < 0.35 || a.t >= closeAt;
+    const planted = steps.some(st => !st.drag && st.time <= a.t && st.hex && st.hex.q === en.to.q && st.hex.r === en.to.r);
+    const reached = planted || Math.hypot(sample.x - dest.x, sample.z - dest.z) < 0.45;
     if (!reached) break;
     a.arrive++;
     onArrive({ en, mode: a.mode });
-    if (!rt.anims.includes(a)) return;
-    if (rt.moveCtx?.stopped) return;
+    if (!rt.anims.includes(a)) {
+      rt.gaitPlanActive = false;
+      return;
+    }
+    if (rt.moveCtx?.stopped) {
+      rt.gaitPlanActive = false;
+      return;
+    }
   }
 
   if (a.t >= plan.duration) {
-    const end = plan.closing;
-    rt.mech.root.position.set(sampleCurve(plan.curve, plan.length).x, sampleCurve(plan.curve, plan.length).y, sampleCurve(plan.curve, plan.length).z);
-    rt.mech.root.rotation.y = end[0].yaw;
+    rt.mech.root.position.set(plan.closeBody.x, plan.closeBody.y, plan.closeBody.z);
+    rt.mech.root.rotation.y = plan.closing[0].yaw;
     S.facing = plan.endFacing;
+    for (let i = 0; i < 2; i++) {
+      a.feet[i].set(plan.closing[i].x, plan.closing[i].y, plan.closing[i].z);
+      rt.footCtl[i].pos.copy(a.feet[i]);
+    }
+    rt.restFeet = a.feet.map(p => p.clone());
     rt.gaitPlanActive = false;
+    rt.gaitShift = 0;
+    rt.gaitDip = 0;
     releaseFeet();
     rt.anims.shift();
   }
+}
+
+function groundAtSafe(x, z, fallback) {
+  const y = groundAt(x, z);
+  return Number.isFinite(y) ? y : fallback;
 }
 
 function dirBetweenSafe(en) {
@@ -121,8 +188,17 @@ function dirBetweenSafe(en) {
   return best;
 }
 
+function liveFeet() {
+  return [0, 1].map(i => {
+    const p = new THREE.Vector3();
+    if (rt.footCtl[i]?.pos) p.copy(rt.footCtl[i].pos);
+    else rt.mech.legs[i].ankle.getWorldPosition(p);
+    return p;
+  });
+}
+
 export function queueGait(route, mode, hold, endFacing) {
-  const plan = planMove(route, { mode, hold, endFacing: endFacing ?? undefined });
+  const plan = planMove(route, { mode, hold, endFacing: endFacing ?? undefined, startFeet: liveFeet() });
   rt.stepPlan = plan;
   rt.anims.push({ type: 'gait', t: 0, plan, entries: route.entries.filter(en => !en.jump), arrive: 0, mode, yaw: rt.mech.root.rotation.y });
 }

@@ -8,7 +8,6 @@ import { H, groundAt, testKind } from '../../core/world.js';
 import { riskChance } from '../../rules/falls.js';
 import { plannedFinalFacing } from '../../rules/movement.js';
 
-const _a = new THREE.Vector3();
 
 function cfg() { return ANIM.shared.steps; }
 
@@ -146,11 +145,17 @@ function riskyHex(hex, mode, heat) {
 
 function stepCount(length, stride) {
   const tol = cfg().strideTol;
-  let n = Math.max(1, Math.round(length / Math.max(0.2, stride)));
-  const fit = length / n;
-  if (fit > stride * (1 + tol)) n += 1;
-  if (n > 1 && length / n < stride * (1 - tol)) n -= 1;
-  return Math.max(1, n);
+  const lo = stride * (1 - tol), hi = stride * (1 + tol);
+  let best = 1, bestErr = Infinity;
+  const maxN = Math.max(1, Math.ceil(length / Math.max(0.15, lo)));
+  for (let n = 1; n <= maxN; n++) {
+    const fit = length / n;
+    if (fit < lo - 1e-4 || fit > hi + 1e-4) continue;
+    const err = Math.abs(fit - stride);
+    if (err < bestErr) { bestErr = err; best = n; }
+  }
+  if (bestErr < Infinity) return best;
+  return Math.max(1, Math.round(length / Math.max(0.2, stride)));
 }
 
 export function planShuffle(fromYaw, toYaw, kind = S.kind) {
@@ -180,6 +185,26 @@ export function planJumpLanding(entry, facing, kind = S.kind) {
   });
 }
 
+function readStartFeet(opts, kind, yaw, origin) {
+  const out = [];
+  for (let i = 0; i < 2; i++) {
+    if (opts.startFeet?.[i]) {
+      const p = opts.startFeet[i];
+      out.push({ x: p.x, y: p.y, z: p.z });
+    } else {
+      const sample = { x: origin.x, z: origin.z, hex: origin.hex, yaw };
+      out.push(footWorld(sample, i, kind, yaw));
+    }
+  }
+  return out;
+}
+
+function bodyAt(feet, yaw, lead) {
+  const x = (feet[0].x + feet[1].x) * 0.5 + Math.sin(yaw) * lead;
+  const z = (feet[0].z + feet[1].z) * 0.5 + Math.cos(yaw) * lead;
+  return { x, y: groundAt(x, z), z, yaw };
+}
+
 export function planMove(route, opts = {}) {
   const mode = opts.mode || S.mode;
   const hold = !!opts.hold;
@@ -189,23 +214,31 @@ export function planMove(route, opts = {}) {
   const curve = buildPathCurve(entries, hold, facing);
   const length = curve.length ? curve[curve.length - 1].dist : 0;
   const stride0 = baseStride(kind, hold);
-  const n = length < 0.05 ? 0 : stepCount(length, stride0);
-  const stride = n ? length / n : stride0;
+  const half = stride0 * cfg().halfStep;
+  const restLen = Math.max(0, length - half);
+  const nRest = restLen < 0.05 ? 0 : stepCount(restLen, stride0);
+  const stride = nRest ? restLen / nRest : stride0;
+  const n = (length < 0.05 ? 0 : 1) + nRest;
   const limpIdx = limping() ? mechIndexForDamage() : -1;
   const endFacing = opts.endFacing ?? plannedFinalFacing(route);
+  const startYaw = hold ? dirAngle(facing) : (curve[0]?.yaw ?? dirAngle(facing));
+  const startFeet = readStartFeet(opts, kind, startYaw, curve[0] || { x: 0, z: 0, hex: entries[0]?.from });
   const steps = [];
   let foot = opts.firstFoot ?? 0;
+  const planted = startFeet.map(p => ({ ...p }));
   for (let i = 1; i <= n; i++) {
-    const dist = stride * i;
+    const dist = i === n ? length : (i === 1 ? Math.min(length, half) : Math.min(length, half + stride * (i - 1)));
     const sample = sampleCurve(curve, dist);
     const yaw = hold ? dirAngle(facing) : sample.yaw;
     if (limpIdx >= 0) foot = 1 - limpIdx;
     const p = footWorld(sample, foot, kind, yaw);
     const hex = sample.hex || entries[entries.length - 1]?.to;
+    planted[foot] = { x: p.x, y: p.y, z: p.z };
+    const body = bodyAt(planted, yaw, 0);
     steps.push({
       foot, x: p.x, y: p.y, z: p.z, yaw, dist, phase: i / Math.max(1, n),
       hex, risk: riskyHex(hex, mode, S.heat), closing: false, drag: false,
-      time: 0,
+      start: i === 1, time: 0, body,
     });
     if (limpIdx >= 0) {
       const dragSample = sampleCurve(curve, Math.min(length, dist + stride * 0.45));
@@ -226,7 +259,7 @@ export function planMove(route, opts = {}) {
     const p = footWorld(endSample, idx, kind, finalYaw);
     return { foot: idx, x: p.x, y: p.y, z: p.z, yaw: finalYaw, dist: length, phase: 1, hex: endHex, risk: riskyHex(endHex, mode, S.heat), closing: true, drag: false, time: 0 };
   });
-  let t = 0;
+  let t = cfg().startDur;
   let walkSpeed = (mode === 'run' ? ANIM.shared.runSpeed : ANIM.shared.walkSpeed) * mechTempo();
   if (hold) {
     const last = entries[entries.length - 1];
@@ -234,13 +267,16 @@ export function planMove(route, opts = {}) {
     walkSpeed *= back ? ANIM.shared.backSpeed : ANIM.shared.strafeSpeed;
   }
   for (const st of steps) {
-    t += Math.max(0.08, stride / Math.max(0.2, walkSpeed)) * (st.drag ? 0.45 : 1);
+    const span = st.start ? half : stride;
+    t += Math.max(0.08, span / Math.max(0.2, walkSpeed)) * (st.drag ? 0.45 : 1);
     st.time = t;
   }
   const closeDur = cfg().closeDur;
-  for (const st of closing) { st.time = t + closeDur; }
+  const closeBody = bodyAt(closing, finalYaw, 0);
+  for (const st of closing) { st.time = t + closeDur; st.body = closeBody; }
   return {
     kind: 'gait', mode, hold, curve, steps, closing, stride, length, endFacing, limpIdx,
+    startFeet, startDur: cfg().startDur, closeDur, closeBody,
     duration: t + closeDur, speed: walkSpeed,
   };
 }
@@ -257,4 +293,3 @@ export function planPreview(route, mode = S.mode) {
 }
 
 export { mechIndexForDamage, sideOf };
-void _a;
