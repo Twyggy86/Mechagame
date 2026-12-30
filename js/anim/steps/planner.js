@@ -214,11 +214,8 @@ export function planMove(route, opts = {}) {
   const curve = buildPathCurve(entries, hold, facing);
   const length = curve.length ? curve[curve.length - 1].dist : 0;
   const stride0 = baseStride(kind, hold);
-  const half = stride0 * cfg().halfStep;
-  const restLen = Math.max(0, length - half);
-  const nRest = restLen < 0.05 ? 0 : stepCount(restLen, stride0);
-  const stride = nRest ? restLen / nRest : stride0;
-  const n = (length < 0.05 ? 0 : 1) + nRest;
+  const n = length < 0.05 ? 0 : stepCount(length, stride0);
+  const stride = n ? length / n : stride0;
   const limpIdx = limping() ? mechIndexForDamage() : -1;
   const endFacing = opts.endFacing ?? plannedFinalFacing(route);
   const startYaw = hold ? dirAngle(facing) : (curve[0]?.yaw ?? dirAngle(facing));
@@ -227,7 +224,7 @@ export function planMove(route, opts = {}) {
   let foot = opts.firstFoot ?? 0;
   const planted = startFeet.map(p => ({ ...p }));
   for (let i = 1; i <= n; i++) {
-    const dist = i === n ? length : (i === 1 ? Math.min(length, half) : Math.min(length, half + stride * (i - 1)));
+    const dist = i === n ? length : Math.min(length, stride * i);
     const sample = sampleCurve(curve, dist);
     const yaw = hold ? dirAngle(facing) : sample.yaw;
     if (limpIdx >= 0) foot = 1 - limpIdx;
@@ -238,7 +235,7 @@ export function planMove(route, opts = {}) {
     steps.push({
       foot, x: p.x, y: p.y, z: p.z, yaw, dist, phase: i / Math.max(1, n),
       hex, risk: riskyHex(hex, mode, S.heat), closing: false, drag: false,
-      start: i === 1, time: 0, body,
+      start: false, time: 0, body,
     });
     if (limpIdx >= 0) {
       const dragSample = sampleCurve(curve, Math.min(length, dist + stride * 0.45));
@@ -253,13 +250,15 @@ export function planMove(route, opts = {}) {
   }
   const finalYaw = dirAngle(endFacing);
   const endHex = route.endHex || entries[entries.length - 1]?.to;
+  const startHex = entries[0]?.from;
+  const startCenter = startHex ? hexToWorld(startHex.q, startHex.r) : { x: curve[0]?.x || 0, z: curve[0]?.z || 0 };
   const endCenter = endHex ? hexToWorld(endHex.q, endHex.r) : sampleCurve(curve, length);
   const endSample = { x: endCenter.x, z: endCenter.z, hex: endHex, yaw: finalYaw };
   const closing = [0, 1].map(idx => {
     const p = footWorld(endSample, idx, kind, finalYaw);
     return { foot: idx, x: p.x, y: p.y, z: p.z, yaw: finalYaw, dist: length, phase: 1, hex: endHex, risk: riskyHex(endHex, mode, S.heat), closing: true, drag: false, time: 0 };
   });
-  let t = cfg().startDur;
+  let t = 0;
   let walkSpeed = (mode === 'run' ? ANIM.shared.runSpeed : ANIM.shared.walkSpeed) * mechTempo();
   if (hold) {
     const last = entries[entries.length - 1];
@@ -267,16 +266,22 @@ export function planMove(route, opts = {}) {
     walkSpeed *= back ? ANIM.shared.backSpeed : ANIM.shared.strafeSpeed;
   }
   for (const st of steps) {
-    const span = st.start ? half : stride;
-    t += Math.max(0.08, span / Math.max(0.2, walkSpeed)) * (st.drag ? 0.45 : 1);
+    t += Math.max(0.08, stride / Math.max(0.2, walkSpeed)) * (st.drag ? 0.45 : 1);
     st.time = t;
   }
   const closeDur = cfg().closeDur;
   const closeBody = bodyAt(closing, finalYaw, 0);
   for (const st of closing) { st.time = t + closeDur; st.body = closeBody; }
+  const arriveAt = entries.map((en, i) => {
+    if (i === entries.length - 1) return length;
+    const hit = curve.find(p => p.hex && p.hex.q === en.to.q && p.hex.r === en.to.r);
+    return hit ? hit.dist : length * (i + 1) / entries.length;
+  });
   return {
-    kind: 'gait', mode, hold, curve, steps, closing, stride, length, endFacing, limpIdx,
-    startFeet, startDur: cfg().startDur, closeDur, closeBody,
+    kind: 'gait', mode, hold, curve, steps, closing, stride, length, endFacing, limpIdx, arriveAt,
+    startFeet, startDur: 0, closeDur, closeBody, strideScale: stride0 > 1e-5 ? stride / stride0 : 1,
+    startCenter: { x: startCenter.x, z: startCenter.z, y: startHex ? groundAt(startCenter.x, startCenter.z) : 0 },
+    endCenter: { x: endCenter.x, z: endCenter.z, y: endHex ? groundAt(endCenter.x, endCenter.z) : 0 },
     duration: t + closeDur, speed: walkSpeed,
   };
 }
