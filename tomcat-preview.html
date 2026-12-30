@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TomCat HD preview</title>
+<link rel="icon" href="data:,">
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three/three.module.js",
+    "three/addons/": "./vendor/three/addons/",
+    "three/examples/jsm/utils/BufferGeometryUtils.js": "./vendor/three/addons/utils/BufferGeometryUtils.js"
+  }
+}
+</script>
+<style>
+  html, body { margin: 0; height: 100%; background: #12161b; color: #e6edf2; font: 14px/1.4 sans-serif; }
+  #c { display: block; width: 100%; height: 100%; }
+  #ui { position: absolute; left: 12px; top: 12px; width: 230px; background: rgba(16,20,26,.88); padding: 12px; border-radius: 8px; }
+  #ui h1 { font-size: 16px; margin: 0 0 8px; }
+  #ui button, #ui select { width: 100%; margin: 3px 0; }
+  #ui label { display: flex; gap: 8px; align-items: center; margin: 4px 0; }
+  #cap { position: absolute; right: 12px; bottom: 12px; background: rgba(16,20,26,.8); padding: 6px 10px; border-radius: 6px; }
+  body.shot #ui, body.shot #cap { display: none; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="ui">
+  <h1>TomCat HD</h1>
+  <label>Paint <select id="paint"></select></label>
+  <label><input id="ssao" type="checkbox" checked> SSAO</label>
+  <label><input id="bloom" type="checkbox" checked> Bloom</label>
+  <button data-view="front">Front</button>
+  <button data-view="rear">Rear</button>
+  <button data-view="left">Left side</button>
+  <button data-view="front34">3/4 front</button>
+  <button data-view="rear34">3/4 rear from above</button>
+  <button data-view="torso">Torso close-up</button>
+  <button data-view="compare">Game-scale compare</button>
+  <button data-view="orbit">Free orbit</button>
+</div>
+<div id="cap">Drag to orbit</div>
+<script type="module" src="./js/preview/tomcat-preview.js"></script>
+</body>
+</html>
