@@ -109,13 +109,10 @@ export function mixPose(t, dt) {
 
   if (clipId === 'jump') pose.pelvis.y += sampled.pelvis.y;
   if (clipId === 'turn') pose.pelvis.y += sampled.pelvis.y;
-  if (rt.slipDrop > 0) pose.pelvis.y -= rt.slipDrop;
-  if (rt.slipPitch) pose.torso.pitch += rt.slipPitch;
-  if (rt.slipPhase && (rt.slipBlend || 0) < 1) {
-    const keep = 1 - (rt.slipBlend || 0);
-    pose.pelvis.y += (rt.slipHoldBob || 0) * keep;
-    pose.torso.pitch += (rt.slipHoldPitch || 0) * keep;
-    pose.torso.roll += (rt.slipHoldRoll || 0) * keep;
+  if (rt.slipPhase) {
+    pose.pelvis.y -= rt.slipDrop || 0;
+    pose.torso.pitch += rt.slipPitch || 0;
+    pose.torso.roll += rt.slipRoll || 0;
   }
   pose.pelvisRoll += rt.sway.roll;
   pose.torso.roll += rt.sway.roll * 0.8;

@@ -6,8 +6,8 @@ export const defaults = { blend: 0.28, slide: 0.65, hold: 0.5, recover: 1.15, pi
 
 export function sample(t, params, ctx) {
   return {
-    pelvis: { x: 0, y: -(ctx.slipDrop || 0), z: 0 },
-    torso: { pitch: ctx.slipPitch || 0, roll: 0, yaw: 0 },
+    pelvis: { x: 0, y: 0, z: 0 },
+    torso: { pitch: 0, roll: 0, yaw: 0 },
     feet: null,
     arms: [0, 0],
     events: [],

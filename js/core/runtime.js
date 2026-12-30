@@ -32,6 +32,7 @@ export const rt = {
   twistEase: null,
   slipDrop: 0,
   slipPitch: 0,
+  slipRoll: 0,
   slipPhase: null,
   smokeGroup: null,
   puffs: [],

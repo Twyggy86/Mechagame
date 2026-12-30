@@ -59,11 +59,14 @@ function captureCurrentFeet() {
 function planSlip(a) {
   captureCurrentFeet();
   a.fromFeet = rt.footCtl.map(f => f.pos.clone());
-  a.fromDrop = rt.slipDrop;
+  // Capture the pose that was actually rendered, including walk bob.
+  a.fromBob = rt.mech.pelvis.position.y - rt.mech.pelvisY;
   a.fromPitch = rt.mech.torso.rotation.x;
-  rt.slipHoldBob = rt.mech.pelvis.position.y - rt.mech.pelvisY;
-  rt.slipHoldPitch = rt.mech.torso.rotation.x;
-  rt.slipHoldRoll = rt.mech.torso.rotation.z;
+  a.fromRoll = rt.mech.torso.rotation.z;
+  a.fromDrop = rt.slipDrop;
+  rt.slipHoldBob = a.fromBob;
+  rt.slipHoldPitch = a.fromPitch;
+  rt.slipHoldRoll = a.fromRoll;
   a.blend = ANIM.shared.slipBlend;
   a.runSlide = a.fromRun ? ANIM.shared.slipRunSlide * MECH_SCALE : 0;
   a.root0 = rt.mech.root.position.clone();
@@ -112,50 +115,57 @@ function stepFoot(from, to, q, idx, yaw) {
   setFoot(idx, pos, yaw, -0.1 * Math.sin(Math.PI * q));
 }
 
+function applySlipCurve(a, drop, pitch, roll) {
+  rt.slipDrop = drop;
+  rt.slipPitch = pitch;
+  rt.slipRoll = roll;
+}
+
 export function updateSlip(a, dt) {
   if (!a.planned) planSlip(a);
   a.t += dt;
   const t = a.t;
-  if (t < a.blend) {
-    const u = smooth(t / a.blend);
+  // One ease from the captured pose to the slip pose. Blend only slows the start.
+  const enterT = a.blend + a.slideT;
+  const startDrop = -(a.fromBob || 0);
+  rt.slipBlend = 1;
+  rt.slipPhase = 'slide';
+
+  if (t < enterT) {
+    const u = smooth(Math.min(1, t / Math.max(1e-4, enterT)));
+    const footU = t < a.blend ? 0 : smooth((t - a.blend) / Math.max(1e-4, a.slideT));
     for (let i = 0; i < 2; i++) {
-      const pos = a.fromFeet[i].clone().lerp(i === a.slideLeg ? a.slideStart : a.rearPos, u);
+      const from = a.fromFeet[i];
+      const to = i === a.slideLeg ? a.slideStart.clone().lerp(a.slideEnd, footU) : a.rearPos;
+      const pos = from.clone().lerp(to, t < a.blend ? smooth(t / Math.max(1e-4, a.blend)) : 1);
+      if (i === a.slideLeg && t >= a.blend) placeOnGround(pos, i);
       setFoot(i, pos, a.yaw0);
     }
-    rt.slipDrop = a.fromDrop + (dropForFeet() * 0.35 - a.fromDrop) * u;
-    rt.slipPitch = 0.18 * u;
     if (a.runSlide) rt.mech.root.position.copy(a.root0).addScaledVector(a.fwd, a.runSlide * u);
-    rt.slipBlend = u;
-    rt.slipPhase = 'slide';
+    rt.mech.root.rotation.y = a.yaw0;
+    applySlipCurve(
+      a,
+      startDrop + (dropForFeet() - startDrop) * u,
+      a.fromPitch + (ANIM.shared.slipPitch - a.fromPitch) * u,
+      a.fromRoll * (1 - u),
+    );
     return false;
   }
-  rt.slipBlend = 1;
-  const ts = t - a.blend;
 
-  if (ts < a.slideT) {
-    rt.slipPhase = 'slide';
-    const u = smooth(ts / a.slideT);
-    const pos = a.slideStart.clone().lerp(a.slideEnd, u);
-    placeOnGround(pos, a.slideLeg);
-    setFoot(a.slideLeg, pos, a.yaw0);
-    setFoot(a.rearLeg, a.rearPos, a.yaw0);
-    rt.mech.root.rotation.y = a.yaw0;
-    rt.slipDrop = Math.max(dropForFeet() * u, -(rt.slipHoldBob || 0) * (1 - u));
-    rt.slipPitch = ANIM.shared.slipPitch * u + (rt.slipHoldPitch || 0) * (1 - u);
-  } else if (ts < a.slideT + a.holdT) {
+  const ts = t - enterT;
+  if (ts < a.holdT) {
     rt.slipPhase = 'hold';
     setFoot(a.slideLeg, a.slideEnd, a.yaw0);
     setFoot(a.rearLeg, a.rearPos, a.yaw0);
     rt.mech.root.rotation.y = a.yaw0;
-    rt.slipDrop = dropForFeet();
-    rt.slipPitch = ANIM.shared.slipPitch;
+    applySlipCurve(a, dropForFeet(), ANIM.shared.slipPitch, 0);
   } else {
     rt.slipPhase = 'recover';
     if (!a.recover) planRecover(a);
-    const u = Math.min(1, (ts - a.slideT - a.holdT) / a.recoverT);
-    const yaw = a.yaw0 + shortAngle(a.yaw1 - a.yaw0) * smooth(u);
+    const u = Math.min(1, (ts - a.holdT) / a.recoverT);
+    const e = smooth(u);
+    const yaw = a.yaw0 + shortAngle(a.yaw1 - a.yaw0) * e;
     rt.mech.root.rotation.y = yaw;
-    // two slow steps: rear foot first, then the foot that slid forward
     if (u < 0.5) {
       const q = u / 0.5;
       stepFoot(a.recover.rearFrom, a.recover.rearTo, q, a.rearLeg, yaw);
@@ -168,14 +178,12 @@ export function updateSlip(a, dt) {
       setFoot(a.rearLeg, rear, yaw);
       stepFoot(a.recover.slideFrom, a.recover.slideTo, (u - 0.5) / 0.5, a.slideLeg, yaw);
     }
-    rt.slipDrop = dropForFeet() * (1 - smooth(u));
-    rt.slipPitch = ANIM.shared.slipPitch * (1 - smooth(u));
+    applySlipCurve(a, dropForFeet() * (1 - e), ANIM.shared.slipPitch * (1 - e), 0);
   }
 
-  if (ts >= a.dur) {
+  if (ts >= a.holdT + a.recoverT) {
     rt.mech.root.rotation.y = a.yaw1;
-    rt.slipDrop = 0;
-    rt.slipPitch = 0;
+    applySlipCurve(a, 0, 0, 0);
     rt.slipPhase = null;
     rt.slipBlend = 0;
     releaseFeet();
