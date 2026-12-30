@@ -13,7 +13,6 @@ import { updateDust, updateGlass, updateSmoke, updateSparks } from './anim/smoke
 import { updateSlipFx } from './anim/slip/terrain.js';
 import { centerOnMech, placeCamera, resize } from './render/camera.js';
 import { updateReachPulse } from './render/overlays.js';
-import { updateFootprints } from './render/footprints.js';
 import { addTestHexMarkers } from './render/labels.js';
 import { buildMapMeshes } from './render/map.js';
 import { applyMechScale, placeMechAtStart } from './render/mech.js';
@@ -64,7 +63,6 @@ function animate() {
   updateSlipFx(dt);
   updateGlass();
   updateReachPulse(t);
-  updateFootprints(t);
   placeCamera();
   rt.renderer.render(rt.scene, rt.camera);
 }

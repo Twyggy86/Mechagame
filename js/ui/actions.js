@@ -8,8 +8,7 @@ import { facingTurnCost, planRouteCut, plannedFinalFacing, routeTotalCost } from
 import { applyTurnCooling, manualShutdown, shutdownMessage } from '../rules/heat.js';
 import { addHeat } from '../rules/heat.js';
 import { fallenMessage } from '../rules/falls.js';
-import { queueGait, queueTurn } from '../anim/queue.js';
-import { planMove } from '../anim/steps/planner.js';
+import { queueTurn } from '../anim/queue.js';
 import { releaseFeet } from '../anim/feet.js';
 import { placeMechAt, spawnMech } from '../render/mech.js';
 
@@ -145,21 +144,21 @@ export function confirmMove() {
   const hold = mode === 'walk' && S.holdFacing;
   rt.moveCtx = { mode, cost: 0, heatAdd: 0, hexes: 0, stopped: null, last: null };
   rt.lastStep = null;
-  const jumps = route.entries.filter(en => en.jump);
-  const walks = route.entries.filter(en => !en.jump);
-  if (walks.length) {
-    if (!hold) {
-      const dir = dirBetween(walks[0].from, walks[0].to);
-      if (dir !== S.facing) queueTurn(dirAngle(dir), dir, false);
+  for (const en of route.entries) {
+    if (en.jump) {
+      const pa = hexToWorld(en.from.q, en.from.r), pb = hexToWorld(en.to.q, en.to.r);
+      const ang = Math.atan2(pb.x - pa.x, pb.z - pa.z);
+      queueTurn(ang, nearestDir(ang), false);
+      rt.anims.push({ type: 'jump', a: en.from, b: en.to, t: 0, dur: 0.9 + hexDist(en.from, en.to) * 0.25 });
+    } else {
+      // First step, or a move after stopping: turn in place to the step direction, then walk.
+      // Later direction changes on the same path stay on the visual arc. Hold-facing skips the turn.
+      if (!hold && rt.anims.every(an => an.type !== 'step')) {
+        const dir = dirBetween(en.from, en.to);
+        if (dir !== S.facing) queueTurn(dirAngle(dir), dir, false);
+      }
+      rt.anims.push({ type: 'step', a: en.from, b: en.to, t: 0, dir: dirBetween(en.from, en.to), run: mode === 'run', hold });
     }
-    rt.stepPlan = planMove(route, { mode, hold, endFacing: endFacing ?? undefined });
-    queueGait(route, mode, hold, endFacing);
-  }
-  for (const en of jumps) {
-    const pa = hexToWorld(en.from.q, en.from.r), pb = hexToWorld(en.to.q, en.to.r);
-    const ang = Math.atan2(pb.x - pa.x, pb.z - pa.z);
-    queueTurn(ang, nearestDir(ang), false);
-    rt.anims.push({ type: 'jump', a: en.from, b: en.to, t: 0, dur: 0.9 + hexDist(en.from, en.to) * 0.25 });
     rt.anims.push({ type: 'arrive', en, mode });
   }
   rt.anims.push({ type: 'settle', t: 0, dur: 0.25 });

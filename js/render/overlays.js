@@ -9,7 +9,6 @@ import { riskChance } from '../rules/falls.js';
 import { remaining, turnSteps } from '../core/state.js';
 import { computeRouteRisk } from '../rules/falls.js';
 import { updateHud } from '../ui/hud.js';
-import { showFootprints } from './footprints.js';
 import { textSprite } from './labels.js';
 
 const COL = { walk: REACH_WALK, run: REACH_RUN, jump: REACH_JUMP, preview: 0xfff27a, hover: 0xffffff, wp: 0x7dff9a };
@@ -103,8 +102,7 @@ export function updateReachPulse(t) {
 
 export function refreshOverlays() {
   computeReach();
-  const hoverDest = !S.preview && S.hover && rt.reach.has(key(S.hover.q, S.hover.r)) ? S.hover : null;
-  const route = (S.preview || S.waypoints.length) ? planRouteCut(S.preview) : (hoverDest ? planRouteCut(hoverDest) : null);
+  const route = (S.preview || S.waypoints.length) ? planRouteCut(S.preview) : null;
   computeRouteRisk(route);
   const routeKeys = new Set();
   if (route && route.entries) for (const en of route.entries) { routeKeys.add(key(en.to.q, en.to.r)); routeKeys.add(key(en.from.q, en.from.r)); }
@@ -147,8 +145,30 @@ function clearGroup(g) { while (g.children.length) { const c = g.children.pop();
 function buildRouteVisual(route) {
   clearGroup(rt.routeGroup);
   if (!route) return;
-  if (!S.preview && !S.waypoints.length && !S.hover) return;
-  showFootprints(route);
+  if (!S.preview && !S.waypoints.length) return;
+  const lineMat = new THREE.MeshBasicMaterial({ color: 0xffe066 });
+  const jumpMat = new THREE.MeshBasicMaterial({ color: 0xd9a6ff });
+  const dotGeo = new THREE.CylinderGeometry(0.2, 0.2, 0.06, 10);
+  for (const seg of route.segments) {
+    if (seg.jump) {
+      const a = seg.hexes[0], b = seg.hexes[1];
+      const pa = hexToWorld(a.q, a.r).setY(topY(a) + 0.3), pb = hexToWorld(b.q, b.r).setY(topY(b) + 0.3);
+      const apex = Math.max(pa.y, pb.y) + 2.2 + hexDist(a, b) * 0.6;
+      const pts = [];
+      for (let i = 0; i <= 24; i++) { const t = i / 24; const p = pa.clone().lerp(pb, t); p.y += Math.sin(Math.PI * t) * (apex - Math.max(pa.y, pb.y)); pts.push(p); }
+      for (let i = 0; i < pts.length; i += 2) { const d = new THREE.Mesh(new THREE.SphereGeometry(0.13, 6, 5), jumpMat); d.position.copy(pts[i]); rt.routeGroup.add(d); }
+    } else {
+      const pts = seg.hexes.map(h => hexToWorld(h.q, h.r).setY(topY(h) + 0.16));
+      for (let i = 1; i < pts.length; i++) {
+        const a = pts[i - 1], b = pts[i];
+        const len = a.distanceTo(b);
+        const m = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.05, len), lineMat);
+        m.position.copy(a).lerp(b, 0.5); m.lookAt(b);
+        rt.routeGroup.add(m);
+        const dot = new THREE.Mesh(dotGeo, lineMat); dot.position.copy(b).setY(b.y + 0.02); rt.routeGroup.add(dot);
+      }
+    }
+  }
   // waypoint rings
   for (const w of S.waypoints) {
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.75, 0.08, 6, 20), new THREE.MeshBasicMaterial({ color: COL.wp }));
@@ -170,8 +190,21 @@ function buildRouteVisual(route) {
       }
     }
   }
-  if (S.preview && route.entries && route.entries.length) {
-    rt.routeGroup.userData.finalFacing = plannedFinalFacing(route);
+  // final facing marker (run / jump): translucent arrow on the destination hex
+  if (S.preview && route.entries && route.entries.length && S.mode !== 'walk') {
+    const f = plannedFinalFacing(route);
+    const end = route.endHex;
+    const dv = dirVec(f);
+    const p = hexToWorld(end.q, end.r);
+    const m = new THREE.Mesh(rt.arrows[0].geometry, new THREE.MeshBasicMaterial({ color: 0x9fffe0, transparent: true, opacity: 0.6, depthTest: false }));
+    m.renderOrder = 15;
+    m.scale.setScalar(2.1);
+    m.position.set(p.x + dv.x * R * 0.62, topY(end) + 1.1, p.z + dv.z * R * 0.62);
+    m.material.color.setHex(0x5dffd0);
+    m.material.opacity = 0.85;
+    m.rotation.y = Math.atan2(dv.x, dv.z) + Math.PI;
+    rt.routeGroup.add(m);
+    rt.routeGroup.userData.finalFacing = f;
   }
   const d = route.cut ? route.endHex : S.preview;
   if (d) {
