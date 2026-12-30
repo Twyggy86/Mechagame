@@ -17,3 +17,5 @@ export function sample(t, params, ctx) {
     crouch: ctx.crouchPose || 0,
   };
 }
+
+export { applyFallRoot, updateStandaloneFall, updateStandup, finishStandup } from '../slip/fall.js';

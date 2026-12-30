@@ -5,13 +5,13 @@ import { turnSteps } from '../core/state.js';
 import { addHeat } from '../rules/heat.js';
 import { DIR_NAMES, dirAngle, hexDist, hexToWorld, shortAngle } from '../core/hex.js';
 import { rt } from '../core/runtime.js';
-import { S, facingLocked, remaining, standCost } from '../core/state.js';
+import { S, facingLocked } from '../core/state.js';
 import { topY } from '../core/world.js';
 import { onArrive } from '../rules/falls.js';
-import { captureFeet, planShuffle, releaseFeet, smooth, updateShuffle } from './feet.js';
-import { updateSlip } from './clips/slip.js';
+import { planShuffle, releaseFeet, smooth, updateShuffle } from './feet.js';
+import { startSlip, updateSlip } from './slip/index.js';
+import { finishStandup, updateStandaloneFall, updateStandup } from './slip/fall.js';
 import { requestTransition } from './transition.js';
-import { spawnDust } from './smoke.js';
 
 
 export function queueTurn(to, dir, manual) {
@@ -70,6 +70,8 @@ export function updateAnim(dt) {
     const u = Math.min(1, a.t / a.dur);
     updateShuffle(a, u);
     rt.shuffleActive = true;
+    const moving = a.steps?.find(st => u >= st.t0 && u < st.t1);
+    if (moving) rt.lastMovedFoot = moving.leg;
     if (u >= 1) {
       rt.mech.root.rotation.y = a.toN;
       releaseFeet(); rt.shuffleActive = false;
@@ -136,6 +138,7 @@ export function updateAnim(dt) {
     const prev = rt.mech.root.position.clone();
     rt.mech.root.position.set(x, y, z);
     rt.gaitDist += Math.hypot(x - prev.x, z - prev.z);
+    if (dt > 1e-4) rt.rootVel.set((x - prev.x) / dt, 0, (z - prev.z) / dt);
     if (!a.hold) {
       rt.mech.root.rotation.y = yaw;
       S.facing = a.dir;
@@ -175,7 +178,24 @@ export function updateAnim(dt) {
     rt.thrusters.scale.set(1, fl * (0.6 + rt.jumpLift), 1);
     const g = rt.thrusters.getObjectByName('tglow'); if (g) g.intensity = 12 * (0.5 + rt.jumpLift);
     rt.walkWeight = Math.max(0, rt.walkWeight - dt * 6);
-    if (u >= 1) { rt.anims.shift(); rt.thrusters.visible = false; rt.jumpLift = 0; if (g) g.intensity = 0; rt.mech.root.position.y = topY(a.b); }
+    if (u >= 1) {
+      rt.anims.shift(); rt.thrusters.visible = false; rt.jumpLift = 0; if (g) g.intensity = 0; rt.mech.root.position.y = topY(a.b);
+      const dir = new THREE.Vector3(pb.x - pa.x, 0, pb.z - pa.z);
+      if (dir.lengthSq() > 1e-6) {
+        dir.normalize();
+        rt.rootVel.copy(dir).multiplyScalar(ANIM.shared.runSpeed * mechTempo());
+        rt.gaitAxis.copy(dir);
+        let best = 0, bestDot = -Infinity;
+        for (let i = 0; i < 2; i++) {
+          const p = new THREE.Vector3();
+          rt.mech.legs[i].ankle.getWorldPosition(p);
+          const d = (p.x - rt.mech.root.position.x) * dir.x + (p.z - rt.mech.root.position.z) * dir.z;
+          if (d > bestDot) { bestDot = d; best = i; }
+        }
+        rt.landLeg = best;
+        rt.lastMovedFoot = best;
+      }
+    }
   } else if (a.type === 'slip') {
     if (!a.armed) {
       const gaitLive = rt.anims.some(an => an.type === 'step');
@@ -184,37 +204,22 @@ export function updateAnim(dt) {
       a.wait = 0;
     }
     a.wait = (a.wait || 0) + dt;
-    // front split: one foot slides forward on the ground, hold, then step back together
+    // Wait for the landing footfall, or start at once if the gait already ended (PR #20 watchdog).
     if (rt.clipId === 'slip' || !rt.clipId || a.wait > 0.5) {
       if (a.wait > 0.5) rt.clipId = 'slip';
-      if (updateSlip(a, dt)) rt.anims.shift();
+      if (!a.started) { startSlip(a); a.started = true; }
+      if (updateSlip(dt)) {
+        rt.anims.shift();
+        const gaitLeft = rt.anims.some(an => an.type === 'step');
+        requestTransition(gaitLeft ? (rt.gaitRun ? 'run' : 'walk') : 'idle', gaitLeft ? 'footfall' : 'now');
+      }
     }
   } else if (a.type === 'fall') {
-    if (a.from === undefined) {
-      a.from = rt.mech.root.rotation.y; a.delta = shortAngle(a.to - a.from);
-      rt.footCtl = [0, 1].map(i => { const p = new THREE.Vector3(); rt.mech.legs[i].ankle.getWorldPosition(p); return { pos: p, yaw: a.from, pitch: 0 }; });
-      spawnDust(10);
-    }
-    a.t += dt;
-    const u = Math.min(1, a.t / mechTime(a.dur));
-    // accelerate as it topples
-    rt.fallPose = u * u;
-    rt.mech.root.rotation.y = a.from + a.delta * smooth(Math.min(1, u * 1.3));
-    rt.walkWeight = Math.max(0, rt.walkWeight - dt * 4);
-    if (u >= 1) { rt.fallPose = 1; rt.mech.root.rotation.y = a.from + a.delta; releaseFeet(); rt.anims.shift(); }
+    if (updateStandaloneFall(a, dt)) rt.anims.shift();
   } else if (a.type === 'standup') {
-    if (a.from === undefined) { a.from = rt.mech.root.rotation.y; a.delta = shortAngle(dirAngle(S.facing) - a.from); }
-    a.t += dt;
-    const u = Math.min(1, a.t / mechTime(a.dur));
-    // 0..0.55: roll back upright into a crouch; 0.55..1: rise from the crouch
-    if (u < 0.55) { const q = u / 0.55; rt.fallPose = 1 - smooth(q); rt.crouchPose = smooth(q); }
-    else { const q = (u - 0.55) / 0.45; rt.fallPose = 0; rt.crouchPose = 1 - smooth(q); }
-    if (u >= 1) {
-      rt.fallPose = 0; rt.crouchPose = 0; S.fallen = false; S.needStand = false;
-      rt.anims.shift(); S.busy = false; rt.arrived = true;
-      if (S.shutdown) { rt.arrived = false; S.log = 'Mech vstal, ale přehřál se na 100 % a vypnul se. Vynechá i příští tah.'; }
-      else S.log = 'Mech vstal (' + standCost() + ' BP, +5 % tepla). Zbývá ' + remaining() + ' BP, můžeš pokračovat v pohybu.';
-      rt.refreshOverlays();
+    if (updateStandup(a, dt)) {
+      rt.anims.shift();
+      finishStandup();
     }
   } else if (a.type === 'settle') {
     a.t += dt;

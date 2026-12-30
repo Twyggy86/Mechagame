@@ -54,6 +54,7 @@ export function mixPose(t, dt) {
     rt.lastContact = contact;
     rt.landLeg = contact % 2;
     ctx.footfall = true;
+    rt.lastMovedFoot = rt.landLeg;
     if (bob.shake) rt.camShake = bob.shake * MECH_SCALE;
     if (m.kind === 'heavy') spawnDust(2);
   }
@@ -124,6 +125,9 @@ export function mixPose(t, dt) {
     pose.pelvis.y -= rt.slipDrop || 0;
     pose.torso.pitch += rt.slipPitch || 0;
     pose.torso.roll += rt.slipRoll || 0;
+    pose.arms[0] += rt.slipArm?.[0] || 0;
+    pose.arms[1] += rt.slipArm?.[1] || 0;
+    pose.armOut = [rt.slipArmOut?.[0] || 0, rt.slipArmOut?.[1] || 0];
   }
   pose.pelvisRoll += rt.sway.roll;
   pose.torso.roll += rt.sway.roll * 0.8;
@@ -195,8 +199,8 @@ function applyInertia(pose, dt) {
 }
 
 function pickClip(controlled, limpIdx, w) {
-  if (rt.fallPose > 0.01 || S.fallen || rt.anims[0]?.type === 'fall' || rt.anims[0]?.type === 'standup') return 'fall';
   if (rt.slipPhase || rt.anims[0]?.type === 'slip') return 'slip';
+  if (rt.fallPose > 0.01 || S.fallen || rt.anims[0]?.type === 'fall' || rt.anims[0]?.type === 'standup') return 'fall';
   if (rt.jumpLift > 0 || rt.anims[0]?.type === 'jump') return 'jump';
   if (rt.shuffleActive || controlled) return 'turn';
   if (S.shutdown || rt.shutPose > 0.01) return 'shutdown';

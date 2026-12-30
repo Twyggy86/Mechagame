@@ -24,6 +24,8 @@ Vyber klip a mecha TomCat nebo TinyCat. Přehrávání, smyčka, krokování sn�
 
 Režim Přechody přehraje klip A, tlačítkem Přepnout přejde na klip B a graf ukáže okamžik přechodu. Délka prolnutí je `ANIM.shared.transition.blendTime`, výjimky jsou v `pairs`. Každý přechod mezi klipy jde přes společnou vrstvu v `js/anim/mixer.js`.
 
+Klip Uklouznutí má vlastní ovládání: vstupní stav (chůze, běh, couvání, úkrok, zatáčka, doskok, kulhání, stoj), skluzová noha L/P, rychlost, směr skluzu, výsledek uklouznutí nebo pád a terén. Parametry skluzu jsou v `ANIM.shared.slip` a v polích `slipTempo`, `slipDrop`, `slipShake`, `slipStagger` a `slipFlail` u TomCata a TinyCata.
+
 **Kopírovat nastavení** dá JSON do schránky. Celý export má tvar `{ "version": 1, "anim": { "heavy": ..., "light": ..., "shared": ..., "keys": { "limp": [...], "walk": [...] } } }`. Klíče jsou v exportu jen jednou, v `keys`. Se zapnutou volbou Jen změněné hodnoty je tvar `{ "version": 1, "changed": { "shared.limpRollDeg": 12 } }`. **Vložit nastavení** načte takový JSON zpět. Ladění se ukládá do prohlížeče, **Obnovit výchozí** ho smaže. Hotové hodnoty pošli jako ten JSON.
 
 ## Testy
@@ -56,10 +58,15 @@ js/models/index.js              reexport modelů
 js/data/anim-config.js          živé animační parametry ANIM, společné pro hru i laboratoř
 js/anim/clips/                  jeden soubor na klip: idle, walk, run, back, strafe, turn-in-place, arc-turn, limp, slip, fall, shutdown, jump
 js/anim/clips/registry.js       registr klipů, ze kterého čte hra i laboratoř
+js/anim/slip/index.js           veřejné API uklouznutí: startSlip, updateSlip a klip pro registr
+js/anim/slip/entry.js           čte vstupní stav a skládá SlipContext (hybnost, noha, terén)
+js/anim/slip/phases.js          ztráta rovnováhy, zachycení, návrat a pokračování do pádu
+js/anim/slip/poses.js           klíčové pózy ve skluzové soustavě
+js/anim/slip/terrain.js         násobitel skluzu a částice podle terénu
+js/anim/slip/fall.js            pád na terén a vstávání
 js/anim/mixer.js                výběr klipu, vrstvení dechu, houpání, paží a efektů
 js/anim/feet.js                 pokládání chodidel a přešlapování
 js/anim/twist.js                plynulé natočení trupu
-js/anim/slip.js                 průběh uklouznutí volaný z klipu slip
 js/anim/queue.js                jen řazení klipů v čase
 js/anim/pose.js                 nanesení hotové pózy na model
 js/anim/smoke.js                kouř při vypnutí a prach při pádu

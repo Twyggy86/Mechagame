@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { ANIM } from '../data/anim-config.js';
 import { MECH_SCALE } from '../data/rules.js';
 import { shortAngle } from '../core/hex.js';
 import { rt } from '../core/runtime.js';
@@ -8,36 +7,23 @@ import { groundAt } from '../core/world.js';
 import { poseLegWorld } from '../models/legs.js';
 import { smooth } from './feet.js';
 import { mixPose } from './mixer.js';
+import { applyFallRoot } from './slip/fall.js';
 
 const _v = new THREE.Vector3();
-const fallOffset = new THREE.Vector3();
 
 // Applies the mixed pose to the model. Clip sampling lives in js/anim/clips.
 export function poseMech(t, dt) {
   const m = rt.mech;
   const pose = mixPose(t, dt);
-  m.root.rotation.order = 'YXZ';
   const fp = smooth(THREE.MathUtils.clamp(rt.fallPose, 0, 1));
-  const roll = fp * 1.42 * S.fallSide;
-  m.root.rotation.z = roll;
-  m.root.rotation.x = fp * 0.12;
-  const py = m.pelvisY * MECH_SCALE;
-  const shiftLocal = py * Math.sin(roll) * 0.8;
-  const yaw = m.root.rotation.y;
-  if (!m.root.userData.basePos) m.root.userData.basePos = new THREE.Vector3();
-  const bp = m.root.userData.basePos;
-  if (!m.root.userData.shifted) bp.copy(m.root.position);
-  else bp.copy(m.root.position).sub(fallOffset);
-  fallOffset.set(Math.cos(yaw) * shiftLocal, fp * ANIM.shared.fallLift * MECH_SCALE, -Math.sin(yaw) * shiftLocal);
-  m.root.position.copy(bp).add(fallOffset);
-  m.root.userData.shifted = true;
+  applyFallRoot(m, fp);
 
   m.pelvis.position.set(pose.pelvis.x, m.pelvisY + pose.pelvis.y, pose.pelvis.z);
   m.pelvis.rotation.set(0, 0, pose.pelvisRoll);
   m.torso.rotation.set(pose.torso.pitch, pose.torso.yaw, pose.torso.roll);
   for (const L of m.legs) { L.hip.rotation.set(0, 0, 0); L.knee.rotation.set(0, 0, 0); L.ankle.rotation.set(0, 0, 0); }
-  m.arms[-1].rotation.set(pose.arms[0], 0, 0);
-  m.arms[1].rotation.set(pose.arms[1], 0, 0);
+  m.arms[-1].rotation.set(pose.arms[0], 0, pose.armOut?.[0] || 0);
+  m.arms[1].rotation.set(pose.arms[1], 0, -(pose.armOut?.[1] || 0));
 
   if (pose.crouch > 0.001) {
     const e = pose.crouch * pose.crouch * (3 - 2 * pose.crouch);

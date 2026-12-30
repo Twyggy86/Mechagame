@@ -9,8 +9,13 @@ const RULES = {
   'run>idle': 'midStance',
   'walk>slip': 'footfall',
   'run>slip': 'footfall',
+  'back>slip': 'footfall',
+  'strafe>slip': 'footfall',
+  'arc>slip': 'footfall',
   'jump>slip': 'now',
   'limp>slip': 'footfall',
+  'idle>slip': 'now',
+  'turn>slip': 'now',
 };
 
 export function blendTime(from, to) {
