@@ -10,6 +10,7 @@ import { updateAnim } from './anim/queue.js';
 import { poseMech } from './anim/pose.js';
 import { updateTwist } from './anim/twist.js';
 import { updateDust, updateGlass, updateSmoke, updateSparks } from './anim/smoke.js';
+import { updateSlipFx } from './anim/slip/terrain.js';
 import { centerOnMech, placeCamera, resize } from './render/camera.js';
 import { updateReachPulse } from './render/overlays.js';
 import { addTestHexMarkers } from './render/labels.js';
@@ -46,7 +47,7 @@ function animate() {
   }
   const target = S.shutdown ? 1 : 0;
   // fallen idle pose (unless an animation drives it)
-  if (!rt.anims.length || (rt.anims[0].type !== 'fall' && rt.anims[0].type !== 'standup')) {
+  if (!rt.anims.length || (rt.anims[0].type !== 'fall' && rt.anims[0].type !== 'standup' && rt.anims[0].type !== 'slip')) {
     const ft = S.fallen ? 1 : 0;
     rt.fallPose += (ft - rt.fallPose) * Math.min(1, dt * 3);
     if (Math.abs(ft - rt.fallPose) < 0.002) rt.fallPose = ft;
@@ -59,6 +60,7 @@ function animate() {
   updateSmoke(dt, t);
   updateDust(dt);
   updateSparks(dt);
+  updateSlipFx(dt);
   updateGlass();
   updateReachPulse(t);
   placeCamera();

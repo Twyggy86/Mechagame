@@ -26,6 +26,34 @@
     <button data-kind="light">TinyCat</button>
   </div>
   <div class="row"><select id="clip"></select></div>
+  <div id="slipCtl" hidden>
+    <div class="row"><label>Vstup <select id="slipEntry">
+      <option value="walk">chůze</option>
+      <option value="run">běh</option>
+      <option value="back">couvání</option>
+      <option value="strafe">úkrok</option>
+      <option value="arc">zatáčka</option>
+      <option value="jump">doskok</option>
+      <option value="limp">kulhání</option>
+      <option value="stand">stoj</option>
+    </select></label></div>
+    <div class="row">
+      <button type="button" data-slip-foot="0" class="on">Noha L</button>
+      <button type="button" data-slip-foot="1">Noha P</button>
+    </div>
+    <div class="row"><label>Rychlost vstupu <input id="slipSpeed" type="range" min="0.2" max="7" step="0.1" value="3.3"> <b id="slipSpeedv">3,3</b></label></div>
+    <div class="row"><label>Směr skluzu <input id="slipDir" type="range" min="-1" max="360" step="1" value="-1"> <b id="slipDirv">auto</b></label></div>
+    <div class="row">
+      <button type="button" data-slip-out="slip" class="on">uklouznutí</button>
+      <button type="button" data-slip-out="fall">pád</button>
+    </div>
+    <div class="row"><label>Terén <select id="slipTerrain">
+      <option value="plain">rovina</option>
+      <option value="water">mělká voda</option>
+      <option value="rubble">trosky</option>
+      <option value="forest">les</option>
+    </select></label></div>
+  </div>
   <div class="row">
     <button id="transMode">Přechody</button>
     <select id="clipB"></select>

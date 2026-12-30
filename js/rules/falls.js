@@ -78,7 +78,7 @@ export function onArrive(a) {
       const shift = Math.random() < 0.5 ? -1 : 1;
       const nf = (S.facing + shift + 6) % 6;
       S.facing = nf;
-      rt.anims.push({ type: 'slip', t: 0, dur: 2.3, to: dirAngle(nf), dir: nf, shift, fromRun: mode === 'run', fromJump: mode === 'jump' });
+      rt.anims.push({ type: 'slip', t: 0, dur: 2.3, to: dirAngle(nf), dir: nf, shift, fromRun: mode === 'run', fromJump: mode === 'jump', outcome: 'slip', gait: mode === 'jump' ? 'jump' : mode === 'run' ? 'run' : (S.holdFacing ? (rt.gaitStrafe ? 'strafe' : 'back') : (rt.arcActive ? 'arc' : (S.legDmg.some(d => d >= 80 && d < 100) ? 'limp' : 'walk'))) });
       S.log = (tk ? 'Testovací pole: mech uklouzl' : 'Mech uklouzl (' + where + ', riziko ' + Math.round(chance) + ' %, hod ' + Math.round(roll) + ')') +
         '. Pohyb končí na tomto hexu, zbylé BP propadly, natočení se posunulo o jednu stranu na ' + DIR_NAMES[nf] + '.';
     } else {
@@ -87,7 +87,7 @@ export function onArrive(a) {
       S.fallen = true; S.fallMode = mode; S.needStand = true;
       S.fallSide = Math.random() < 0.5 ? -1 : 1;
       S.damage++;
-      rt.anims.push({ type: 'fall', t: 0, dur: ANIM.shared.fallDur, to: dirAngle(nf) });
+      rt.anims.push({ type: 'slip', t: 0, dur: 2.3, to: dirAngle(nf), dir: nf, fromRun: mode === 'run', fromJump: mode === 'jump', outcome: 'fall', gait: mode === 'jump' ? 'jump' : mode === 'run' ? 'run' : (S.holdFacing ? (rt.gaitStrafe ? 'strafe' : 'back') : (rt.arcActive ? 'arc' : (S.legDmg.some(d => d >= 80 && d < 100) ? 'limp' : 'walk'))) });
       S.log = (tk ? 'Testovací pole: mech spadl' : 'Mech spadl (' + where + ', riziko ' + Math.round(chance) + ' %, hod ' + Math.round(roll) + ')') +
         '. Pád: poškození trupu a nohou (pádů celkem: ' + S.damage + '). Natočení je náhodné (' + DIR_NAMES[nf] + '). Tento tah se už nemůže hýbat; příští tah musí nejdřív vstát.';
     }
