@@ -38,24 +38,10 @@ export const LIMP_WALK_DIV = 2;    // walk MP halved, rounded down, minimum 1
 export const LIMP_RISK = 10;       // extra slip/fall risk % on each hex while limping
 export const LIMP_DEFENSE_DIV = 2; // movement defense bonus halved
 
-// Gait bob. Sizes are multiplied by MECH_SCALE in the poser.
-export const BOB = {
-  heavy: { amp: 0.11, runAmp: 0.16, turnAmp: 0.06, backAmp: 0.07, crouch: 0.10, roll: 0.032, armLag: 0.14, shake: 0.045, leanWalk: 0.062, leanRun: 0.12, leanBack: 0.028, leanRate: 4.2 },
-  light: { amp: 0.07, runAmp: 0.11, turnAmp: 0.04, backAmp: 0.045, crouch: 0.07, roll: 0.024, armLag: 0.08, shake: 0, leanWalk: 0.055, leanRun: 0.11, leanBack: 0.024, leanRate: 8.5 },
-};
-export const ARC_HALF = 0.5;       // arc starts and ends this fraction of a hex from the turn
-export const SLIP_BLEND = 0.28;    // seconds to blend the current pose into the slip
-export const SLIP_RUN_SLIDE = 0.55; // forward slide after a running slip, before MECH_SCALE
-export const BACK_SPEED = 0.60;    // backward walk speed relative to forward walk
-export const STRAFE_SPEED = 0.70;  // strafe speed relative to forward walk
-export const LIMP_ROLL_DEG = 10;   // torso roll toward the damaged leg during the healthy step
-export const LIMP_PHASE_A = 0.36;  // fraction of the limp cycle spent on the healthy step
-export const LIMP_SHUFFLE = 1.4;   // turn-in-place duration multiplier while limping
-export const SPARK_CAP = 28;       // max live knee sparks
-export const WISP_CAP = 8;         // max live knee smoke wisps
-export const SPARK_SIZE = 0.42;    // spark size before MECH_SCALE
-export const IDLE_FADE = 1.0;      // seconds to fade idle motion out or in
-export const FALL_LIFT = 0.72;     // raise the fallen body so it rests on the hex, before MECH_SCALE
+// Animation numbers live in anim-config.js and are read live from ANIM.
+export { ANIM, ANIM_DEFAULT } from './anim-config.js';
+import { ANIM } from './anim-config.js';
+export const BOB = ANIM;
 
 export const RISK_OVERHEAT = 10;   // extra risk % when heat > HEAT_WARN
 export const RISK_LIGHT = 3;       // light mech subtracts this from risk

@@ -1,6 +1,7 @@
 import {
   HEAT_MAX, HEAT_WARN, JUMP_RISK, LIMP_RISK, LIMP_THRESHOLD, MODES, RISK_DOWNHILL, RISK_FALL_FRACTION, RISK_LIGHT, RISK_OVERHEAT, RUN_RISK, STAND_HEAT, TERRAIN,
 } from '../data/rules.js';
+import { ANIM } from '../data/anim-config.js';
 import { DIR_NAMES, dirAngle, key } from '../core/hex.js';
 import { rt } from '../core/runtime.js';
 import { S, budget, remaining, standCost } from '../core/state.js';
@@ -86,7 +87,7 @@ export function onArrive(a) {
       S.fallen = true; S.fallMode = mode; S.needStand = true;
       S.fallSide = Math.random() < 0.5 ? -1 : 1;
       S.damage++;
-      rt.anims.push({ type: 'fall', t: 0, dur: 1.0, to: dirAngle(nf) });
+      rt.anims.push({ type: 'fall', t: 0, dur: ANIM.shared.fallDur, to: dirAngle(nf) });
       S.log = (tk ? 'Testovací pole: mech spadl' : 'Mech spadl (' + where + ', riziko ' + Math.round(chance) + ' %, hod ' + Math.round(roll) + ')') +
         '. Pád: poškození trupu a nohou (pádů celkem: ' + S.damage + '). Natočení je náhodné (' + DIR_NAMES[nf] + '). Tento tah se už nemůže hýbat; příští tah musí nejdřív vstát.';
     }
@@ -109,7 +110,7 @@ export function standUp() {
   addHeat(STAND_HEAT);
   S.busy = true;
   S.preview = null; S.waypoints = [];
-  rt.anims.push({ type: 'standup', t: 0, dur: 1.6 });
+  rt.anims.push({ type: 'standup', t: 0, dur: ANIM.shared.standDur });
   if (S.heat >= HEAT_MAX) { S.shutdown = true; S.shutNext = true; }
   rt.refreshOverlays();
 }

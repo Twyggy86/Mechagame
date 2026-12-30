@@ -16,6 +16,14 @@ Pak otevři [http://127.0.0.1:8080/](http://127.0.0.1:8080/).
 
 Three.js 0.188.0 je v repozitáři (`vendor/three/`), hra funguje i bez CDN. Není potřeba žádný build krok.
 
+## Animační laboratoř
+
+Laboratoř je na [https://twyggy86.github.io/Mechagame/anim-lab.html](https://twyggy86.github.io/Mechagame/anim-lab.html) a ve hře v Nastavení pod odkazem Animační laboratoř. Lokálně ji otevřeš na `http://127.0.0.1:8080/anim-lab.html`.
+
+Vyber klip a mecha TomCat nebo TinyCat. Přehrávání, smyčka, krokování snímků a rychlost 0,1× až 2× jsou v panelu. Posuvníky mění stejný objekt `ANIM` v `js/data/anim-config.js`, který čte i hra. Klíče kulhání a chůze jdou posunout v čase. Grafy dole ukazují výšku pánve, náklon, předklon a výšku chodidel.
+
+**Kopírovat nastavení** dá JSON do schránky. Celý export má tvar `{ "version": 1, "anim": { "heavy": ..., "light": ..., "shared": ..., "keys": { "limp": [...], "walk": [...] } } }`. Se zapnutou volbou Jen změněné hodnoty je tvar `{ "version": 1, "changed": { "shared.limpRollDeg": 12 } }`. **Vložit nastavení** načte takový JSON zpět. Ladění se ukládá do prohlížeče, **Obnovit výchozí** ho smaže. Hotové hodnoty pošli jako ten JSON.
+
 ## Testy
 
 Headless testy jsou v `tests/`. Potřebují běžící statický server, viz [tests/README.md](tests/README.md).
@@ -24,6 +32,7 @@ Headless testy jsou v `tests/`. Potřebují běžící statický server, viz [te
 
 ```
 index.html                      stránka, HUD a import mapa pro Three.js
+anim-lab.html                   animační laboratoř
 .nojekyll                       GitHub Pages servíruje soubory beze změny
 css/style.css                   vzhled HUD a rozložení pro mobil i desktop
 js/main.js                      smyčka, start scény a testovací API na window
@@ -42,11 +51,15 @@ js/models/legs.js               dvoukostičková IK ptačí nohy
 js/models/heavy.js              model těžkého mecha
 js/models/light.js              model lehkého mecha
 js/models/index.js              reexport modelů
+js/data/anim-config.js          živé animační parametry ANIM, společné pro hru i laboratoř
+js/anim/clips/                  jeden soubor na klip: idle, walk, run, back, strafe, turn-in-place, arc-turn, limp, slip, fall, shutdown, jump
+js/anim/clips/registry.js       registr klipů, ze kterého čte hra i laboratoř
+js/anim/mixer.js                výběr klipu, vrstvení dechu, houpání, paží a efektů
 js/anim/feet.js                 pokládání chodidel a přešlapování
 js/anim/twist.js                plynulé natočení trupu
-js/anim/slip.js                 uklouznutí: skluz, rozštěp, výdrž a návrat
-js/anim/queue.js                fronta animací: chůze, couvání, úkroky, skok, uklouznutí, pád
-js/anim/pose.js                 póza mecha, chůze a leh po pádu
+js/anim/slip.js                 průběh uklouznutí volaný z klipu slip
+js/anim/queue.js                jen řazení klipů v čase
+js/anim/pose.js                 nanesení hotové pózy na model
 js/anim/smoke.js                kouř při vypnutí a prach při pádu
 js/render/scene.js              renderer, světla, kamera jako objekt scény
 js/render/camera.js             izometrická kamera, posun, zoom, otočení kolem mecha, výběr hexu

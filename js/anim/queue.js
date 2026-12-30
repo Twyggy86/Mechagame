@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { ARC_HALF, BACK_SPEED, BOB, MECH_SCALE, MODES, STRAFE_SPEED, TURN_BP, mechTempo, mechTime } from '../data/rules.js';
+import { ANIM } from '../data/anim-config.js';
+import { MECH_SCALE, MODES, TURN_BP, mechTempo, mechTime } from '../data/rules.js';
 import { turnSteps } from '../core/state.js';
 import { addHeat } from '../rules/heat.js';
 import { DIR_NAMES, dirAngle, hexDist, hexToWorld, shortAngle } from '../core/hex.js';
@@ -8,10 +9,9 @@ import { S, facingLocked, remaining, standCost } from '../core/state.js';
 import { topY } from '../core/world.js';
 import { onArrive } from '../rules/falls.js';
 import { captureFeet, planShuffle, releaseFeet, smooth, updateShuffle } from './feet.js';
-import { updateSlip } from './slip.js';
+import { updateSlip } from './clips/slip.js';
 import { spawnDust } from './smoke.js';
 
-const WALK_SPEED = 3.3, RUN_SPEED = 5.4;
 
 export function queueTurn(to, dir, manual) {
   rt.anims.push({ type: 'turn', to, t: 0, dir, manual: !!manual });
@@ -67,10 +67,10 @@ export function updateAnim(dt) {
   } else if (a.type === 'step') {
     const pa = hexToWorld(a.a.q, a.a.r), pb = hexToWorld(a.b.q, a.b.r);
     const len = Math.hypot(pb.x - pa.x, pb.z - pa.z);
-    let speed = (a.run ? RUN_SPEED : WALK_SPEED) * mechTempo();
+    let speed = (a.run ? ANIM.shared.runSpeed : ANIM.shared.walkSpeed) * mechTempo();
     if (a.hold) {
       const back = ((a.dir - S.facing + 6) % 6) === 3;
-      speed *= back ? BACK_SPEED : STRAFE_SPEED;
+      speed *= back ? ANIM.shared.backSpeed : ANIM.shared.strafeSpeed;
     }
     if (a.t === 0) {
       a.yaw = a.hold ? dirAngle(S.facing) : dirAngle(a.dir);
@@ -88,7 +88,7 @@ export function updateAnim(dt) {
     let yaw = a.yaw;
     rt.arcActive = false;
     rt.arcSide = 0;
-    const half = ARC_HALF;
+    const half = ANIM.shared.arcHalf;
     const bez = (p0, p1, p2, s) => {
       const ia = (1 - s) * (1 - s), ib = 2 * (1 - s) * s, ic = s * s;
       return { x: ia * p0.x + ib * p1.x + ic * p2.x, z: ia * p0.z + ib * p1.z + ic * p2.z };
@@ -131,7 +131,8 @@ export function updateAnim(dt) {
     rt.gaitAxis.copy(a.axis);
     rt.gaitRun = !!a.run;
     rt.gaitBack = !!a.hold;
-    const bob = BOB[rt.mech.kind];
+    rt.gaitStrafe = !!a.hold && ((a.dir - S.facing + 6) % 6) !== 3;
+    const bob = ANIM[rt.mech.kind];
     const wantLean = rt.arcActive ? (a.run ? bob.leanRun : a.hold ? bob.leanBack : bob.leanWalk) * (rt.arcSide || 1) : 0;
     rt.turnLean += (wantLean - rt.turnLean) * Math.min(1, dt * bob.leanRate);
     rt.walkWeight = Math.min(1, rt.walkWeight + dt * 5);
