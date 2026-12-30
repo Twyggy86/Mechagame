@@ -11,6 +11,22 @@ import { spawnSlipFx } from './terrain.js';
 
 const fallOffset = new THREE.Vector3();
 
+export function unshiftedRoot(out = new THREE.Vector3()) {
+  const root = rt.mech.root;
+  if (root.userData.shifted && root.userData.basePos) return out.copy(root.userData.basePos);
+  return out.copy(root.position);
+}
+
+export function restFootAt(idx, yaw, out = new THREE.Vector3()) {
+  const L = rt.mech.legs[idx];
+  const base = unshiftedRoot();
+  const lx = L.hip.position.x * MECH_SCALE, lz = L.A[1] * MECH_SCALE;
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  out.set(base.x + lx * c + lz * s, 0, base.z - lx * s + lz * c);
+  out.y = groundAt(out.x, out.z) + L.ankleH * MECH_SCALE;
+  return out;
+}
+
 export function fallOrient(fp) {
   const yaw = rt.mech.root.rotation.y;
   const slide = rt.slipSlide;
@@ -87,19 +103,43 @@ export function updateStandup(a, dt) {
   if (a.from === undefined) {
     a.from = rt.mech.root.rotation.y;
     a.delta = shortAngle(dirAngle(S.facing) - a.from);
+    a.fall0 = rt.fallPose;
+    a.footFrom = [0, 1].map(i => {
+      const p = new THREE.Vector3();
+      if (rt.footCtl[i]?.pos) p.copy(rt.footCtl[i].pos);
+      else rt.mech.legs[i].ankle.getWorldPosition(p);
+      return p;
+    });
+    if (!rt.footCtl[0] || !rt.footCtl[1]) {
+      rt.footCtl = a.footFrom.map(p => ({ pos: p.clone(), yaw: a.from, pitch: 0 }));
+    }
   }
   a.t += dt;
   const u = Math.min(1, a.t / mechTime(a.dur));
   if (u < 0.55) {
     const q = u / 0.55;
-    rt.fallPose = 1 - smooth(q);
+    rt.fallPose = a.fall0 * (1 - smooth(q));
     rt.crouchPose = smooth(q);
   } else {
     const q = (u - 0.55) / 0.45;
     rt.fallPose = 0;
     rt.crouchPose = 1 - smooth(q);
   }
+  rt.slipDrop = 0;
+  rt.slipPitch = 0;
+  rt.slipRoll = 0;
   rt.mech.root.rotation.y = a.from + a.delta * smooth(u);
+  const footU = smooth(u);
+  for (let i = 0; i < 2; i++) {
+    const rest = restFootAt(i, rt.mech.root.rotation.y);
+    const pos = a.footFrom[i].clone().lerp(rest, footU);
+    if (!rt.footCtl[i]) rt.footCtl[i] = { pos, yaw: rt.mech.root.rotation.y, pitch: 0 };
+    else {
+      rt.footCtl[i].pos.copy(pos);
+      rt.footCtl[i].yaw = rt.mech.root.rotation.y;
+      rt.footCtl[i].pitch = 0;
+    }
+  }
   if (u >= 1) {
     rt.fallPose = 0;
     rt.crouchPose = 0;
@@ -107,6 +147,7 @@ export function updateStandup(a, dt) {
     S.needStand = false;
     rt.slipSlide = null;
     clearFallRoot(rt.mech);
+    releaseFeet();
     return true;
   }
   return false;

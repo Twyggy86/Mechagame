@@ -1,7 +1,7 @@
 import { rt } from '../../core/runtime.js';
 import { releaseFeet } from '../feet.js';
 import { buildSlipContext } from './entry.js';
-import { applyCatch, applyFallPhase, applyLoss, applyRecover } from './phases.js';
+import { applyCatch, applyFallSequence, applyLoss, applyRecover } from './phases.js';
 import { clearSlipFx } from './terrain.js';
 
 export const id = 'slip';
@@ -54,21 +54,22 @@ export function updateSlip(dt) {
   rt.walkWeight = Math.max(0, rt.walkWeight - dt * 4);
   const t = ctx.t;
 
-  if (t < ctx.lossT) {
-    applyLoss(ctx, t / Math.max(1e-4, ctx.lossT), t);
-    return false;
+  if (ctx.outcome === 'fall') {
+    if (!applyFallSequence(ctx, t)) return false;
+    rt.fallPose = 1;
+    rt.slipDrop = 0;
+    rt.slipPitch = 0;
+    rt.slipRoll = 0;
+    rt.slipArm = [0, 0];
+    rt.slipArmOut = [0, 0];
+    rt.slipPhase = null;
+    rt.mech.root.rotation.y = ctx.yaw1;
+    rt.slipCtx = null;
+    return true;
   }
 
-  if (ctx.outcome === 'fall') {
-    const u = Math.min(1, (t - ctx.lossT) / Math.max(1e-4, ctx.fallT));
-    applyFallPhase(ctx, u, t);
-    if (u >= 1) {
-      rt.fallPose = 1;
-      rt.slipPhase = null;
-      releaseFeet();
-      rt.slipCtx = null;
-      return true;
-    }
+  if (t < ctx.lossT) {
+    applyLoss(ctx, t / Math.max(1e-4, ctx.lossT), t);
     return false;
   }
 

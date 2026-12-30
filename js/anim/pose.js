@@ -42,7 +42,7 @@ export function poseMech(t, dt) {
     let target = rest.clone();
     let pitch = 0, footYaw = 0;
     const fc = rt.footCtl[idx];
-    if (fc && fp < 0.01) {
+    if (fc) {
       target = fc.pos.clone();
       pitch = fc.pitch || 0;
       footYaw = shortAngle(fc.yaw - m.root.rotation.y);
