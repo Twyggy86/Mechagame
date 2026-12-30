@@ -44,6 +44,7 @@ export function mixPose(t, dt) {
     rt.clipId = clipId;
     rt.inertial = null;
     rt.clipBlend = 0;
+    rt.needInertia = true;
     ctx.ph = (rt.gaitDist / cyc) * Math.PI * 2 + spec.gaitPhase;
   }
 
@@ -172,7 +173,8 @@ function decay(x0, v0, t, T) {
 
 function applyInertia(pose, dt) {
   const now = channels(pose);
-  if (rt.prevClip && rt.clipBlend === 0 && rt.rendered) {
+  if (rt.needInertia && rt.rendered) {
+    rt.needInertia = false;
     const prev = rt.rendered;
     const prev2 = rt.renderedPrev || prev;
     rt.inertial = {
