@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { LIMP_SHUFFLE, MECH_SCALE, mechTime } from '../data/rules.js';
+import { ANIM } from '../data/anim-config.js';
+import { MECH_SCALE, mechTime } from '../data/rules.js';
 import { shortAngle } from '../core/hex.js';
 import { rt } from '../core/runtime.js';
 import { S } from '../core/state.js';
@@ -41,7 +42,7 @@ export function planShuffle(a) {
   a.n = mag < 0.03 ? 0 : Math.max(2, Math.ceil(mag / (Math.PI / 6) - 1e-6));
   const limp = Sleg(0) ? 0 : Sleg(1) ? 1 : -1;
   a.limp = limp;
-  a.dur = mechTime(Math.max(0.25, a.n * 0.17) * (limp >= 0 ? LIMP_SHUFFLE : 1));
+  a.dur = mechTime(Math.max(0.25, a.n * 0.17) * (limp >= 0 ? ANIM.shared.limpShuffle : 1));
   a.steps = [];
   captureFeet();
   // which foot starts: the one on the outside of the turn is fine; alternate
@@ -72,7 +73,7 @@ export function updateShuffle(a, u) {
       const sq = smooth(q);
       f.pos.copy(st.start).lerp(st.land, sq);
       const lift = Math.sin(Math.PI * q);
-      f.pos.y = st.start.y + (st.land.y - st.start.y) * sq + 0.26 * MECH_SCALE * lift * lift;
+      f.pos.y = st.start.y + (st.land.y - st.start.y) * sq + ANIM.shared.shuffleLift * MECH_SCALE * lift * lift;
       f.yaw = st.startYaw + shortAngle(st.landYaw - st.startYaw) * sq;
       f.pitch = -0.12 * Math.sin(Math.PI * q);
     }
@@ -80,8 +81,8 @@ export function updateShuffle(a, u) {
   if (a.limp >= 0) {
     const d = rt.footCtl[a.limp];
     const rest = restFootWorld(a.limp, rt.mech.root.rotation.y);
-    d.pos.x += (rest.x - d.pos.x) * Math.min(1, 0.42);
-    d.pos.z += (rest.z - d.pos.z) * Math.min(1, 0.42);
+    d.pos.x += (rest.x - d.pos.x) * Math.min(1, ANIM.shared.limpDrag);
+    d.pos.z += (rest.z - d.pos.z) * Math.min(1, ANIM.shared.limpDrag);
     rt.limpCycleU = u;
     d.pos.y = rest.y;
     d.yaw = rt.mech.root.rotation.y;

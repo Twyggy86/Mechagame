@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { LIMP_THRESHOLD, MECH_SCALE, SPARK_CAP, SPARK_SIZE, WISP_CAP } from '../data/rules.js';
+import { ANIM } from '../data/anim-config.js';
+import { LIMP_THRESHOLD, MECH_SCALE } from '../data/rules.js';
 import { rt } from '../core/runtime.js';
 import { S } from '../core/state.js';
 
@@ -69,14 +70,14 @@ function kneeWorld(out = new THREE.Vector3()) {
 export function spawnSparks(n) {
   const knee = kneeWorld();
   if (!knee) return;
-  for (let i = 0; i < n && rt.sparks.length < SPARK_CAP; i++) {
+  for (let i = 0; i < n && rt.sparks.length < ANIM.shared.sparkCap; i++) {
     const mat = new THREE.MeshBasicMaterial({ color: 0xfff6c2, transparent: true, opacity: 1, depthWrite: false, depthTest: false, fog: false });
     const mesh = new THREE.Mesh(rt.puffGeo, mat);
     mesh.renderOrder = 5;
     mesh.position.copy(knee);
     mesh.position.x += (Math.random() - 0.5) * 0.08 * MECH_SCALE;
     mesh.position.z += (Math.random() - 0.5) * 0.08 * MECH_SCALE;
-    mesh.scale.setScalar(SPARK_SIZE * MECH_SCALE * (0.75 + Math.random() * 0.5));
+    mesh.scale.setScalar(ANIM.shared.sparkSize * MECH_SCALE * (0.75 + Math.random() * 0.5));
     rt.smokeGroup.add(mesh);
     rt.sparks.push({
       mesh, age: 0, life: 0.45 + Math.random() * 0.2,
@@ -89,7 +90,7 @@ export function spawnSparks(n) {
 }
 
 function spawnWisp() {
-  if (rt.wisps.length >= WISP_CAP) return;
+  if (rt.wisps.length >= ANIM.shared.wispCap) return;
   const knee = kneeWorld();
   if (!knee) return;
   const mat = new THREE.MeshBasicMaterial({ color: 0xb7bdc2, transparent: true, opacity: 0.34, depthWrite: false, depthTest: false, fog: false });

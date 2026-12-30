@@ -1,0 +1,363 @@
+import * as THREE from 'three';
+import { ANIM, ANIM_DEFAULT, applyAnimJSON, changedAnim, resetAnim, resetGroup, sampleKeys } from '../data/anim-config.js';
+import { MECH_SCALE } from '../data/rules.js';
+import { rt } from '../core/runtime.js';
+import { S } from '../core/state.js';
+import { buildHeavy, buildLight } from '../models/index.js';
+import { poseMech } from '../anim/pose.js';
+import { updateAnim, queueTurn } from '../anim/queue.js';
+import { releaseFeet } from '../anim/feet.js';
+import { updateDust, updateSmoke, updateSparks } from '../anim/smoke.js';
+import { dirAngle } from '../core/hex.js';
+import { CLIPS as CLIP_MODS } from '../anim/clips/registry.js';
+
+const STORE = 'mechagame-anim';
+const CLIPS = [
+  ['walk', CLIP_MODS.walk.label], ['run', CLIP_MODS.run.label], ['back', CLIP_MODS.back.label], ['strafe', CLIP_MODS.strafe.label],
+  ['turn', CLIP_MODS.turn.label], ['arc', CLIP_MODS.arc.label], ['limpL', 'Kulhání L'], ['limpR', 'Kulhání P'],
+  ['slip', 'Uklouznutí z chůze'], ['slipJump', 'Uklouznutí po skoku'], ['fall', CLIP_MODS.fall.label],
+  ['shut', CLIP_MODS.shutdown.label], ['idle', CLIP_MODS.idle.label],
+];
+
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x171c22);
+scene.add(new THREE.HemisphereLight(0xdfe9f5, 0x3a3328, 1.1));
+const sun = new THREE.DirectionalLight(0xfff1dc, 2.2); sun.position.set(8, 16, 6); scene.add(sun);
+const ground = new THREE.Mesh(new THREE.CircleGeometry(18, 48), new THREE.MeshStandardMaterial({ color: 0x3d4a38, roughness: 1 }));
+ground.rotation.x = -Math.PI / 2; scene.add(ground);
+scene.add(new THREE.GridHelper(24, 24, 0x6d7c62, 0x2c382c));
+rt.scene = scene;
+rt.camera = new THREE.PerspectiveCamera(42, 1, 0.1, 200);
+rt.renderer = renderer;
+rt.puffGeo = new THREE.DodecahedronGeometry(1, 0);
+rt.smokeGroup = new THREE.Group(); scene.add(rt.smokeGroup);
+rt.thrusters = new THREE.Group();
+rt.clock = new THREE.Clock();
+rt.refreshOverlays = () => {};
+
+const cam = { az: 0.8, el: 0.45, dist: 9, target: new THREE.Vector3(0, 1.4, 0) };
+let clip = 'walk', playing = true, loop = true, rate = 1, time = 0, treadmill = true, ghostsOn = false;
+let kind = 'heavy';
+const history = [];
+const samples = [];
+
+function loadSaved() {
+  try {
+    const raw = localStorage.getItem(STORE);
+    if (raw) applyAnimJSON(JSON.parse(raw));
+  } catch (e) { /* keep defaults */ }
+}
+function save() { localStorage.setItem(STORE, JSON.stringify({ version: 1, anim: ANIM })); }
+
+function spawn(next) {
+  kind = next;
+  S.kind = next;
+  if (rt.mech) scene.remove(rt.mech.root);
+  rt.mech = next === 'heavy' ? buildHeavy(false) : buildLight(false);
+  rt.mech.kind = next;
+  rt.mech.root.scale.setScalar(MECH_SCALE);
+  scene.add(rt.mech.root);
+  rt.mech.pelvis.add(rt.thrusters);
+  resetClip();
+}
+
+function resetClip() {
+  time = 0;
+  rt.anims.length = 0;
+  rt.gaitDist = 0;
+  rt.walkWeight = 0;
+  rt.fallPose = 0;
+  rt.crouchPose = 0;
+  rt.shutPose = 0;
+  rt.slipPhase = null;
+  rt.slipDrop = 0;
+  rt.slipPitch = 0;
+  rt.jumpLift = 0;
+  rt.shuffleActive = false;
+  releaseFeet();
+  S.shutdown = false; S.fallen = false; S.legDmg = [0, 0]; S.facing = 0; S.busy = false;
+  S.fallSide = 1;
+  rt.mech.root.position.set(0, 0, 0);
+  rt.mech.root.rotation.set(0, 0, 0);
+  rt.mech.root.userData.shifted = false;
+  history.length = 0;
+  samples.length = 0;
+  if (clip === 'limpL') S.legDmg = [85, 0];
+  if (clip === 'limpR') S.legDmg = [0, 85];
+  if (clip === 'turn') queueTurn(dirAngle(1), 1, false);
+  if (clip === 'slip' || clip === 'slipJump') {
+    rt.anims.push({ type: 'slip', t: 0, fromRun: clip === 'slipJump', shift: 1 });
+  }
+  if (clip === 'fall') {
+    S.fallen = true;
+    rt.anims.push({ type: 'fall', t: 0, dur: ANIM.shared.fallDur, to: 0.4 });
+    rt.anims.push({ type: 'standup', t: 0, dur: ANIM.shared.standDur });
+  }
+}
+
+function seek(target) {
+  resetClip();
+  const steps = Math.max(1, Math.round(target * 30));
+  for (let i = 0; i < steps; i++) drive(target / steps);
+  time = target;
+  poseMech(target, 1 / 30);
+}
+
+function clipDuration() {
+  if (clip === 'turn') return 1.4;
+  if (clip === 'slip' || clip === 'slipJump') return 3.2;
+  if (clip === 'fall') return 3.2;
+  if (clip === 'shut') return 4.2;
+  return 2.4;
+}
+
+function drive(dt) {
+  const dur = clipDuration();
+  time += dt;
+  if (time > dur) {
+    if (loop) resetClip();
+    else { time = dur; playing = false; }
+  }
+  const moving = clip === 'walk' || clip === 'run' || clip === 'back' || clip === 'strafe' || clip === 'arc' || clip === 'limpL' || clip === 'limpR';
+  if (moving) {
+    const speed = (clip === 'run' ? ANIM.shared.runSpeed : ANIM.shared.walkSpeed) * (clip === 'back' ? ANIM.shared.backSpeed : clip === 'strafe' ? ANIM.shared.strafeSpeed : 1);
+    rt.walkWeight = 1;
+    rt.gaitRun = clip === 'run';
+    rt.gaitBack = clip === 'back' || clip === 'strafe';
+    rt.gaitStrafe = clip === 'strafe';
+    rt.gaitAxis.set(clip === 'strafe' ? 1 : 0, 0, clip === 'back' ? -1 : 1).normalize();
+    rt.gaitDist += speed * dt * MECH_SCALE;
+    if (!treadmill) rt.mech.root.position.addScaledVector(rt.gaitAxis, speed * dt * MECH_SCALE);
+    if (clip === 'arc') {
+      rt.arcActive = true;
+      rt.arcSide = 1;
+      rt.mech.root.rotation.y = Math.sin(time * 1.4) * 0.7;
+    } else rt.mech.root.rotation.y = 0;
+  } else if (clip === 'idle') {
+    rt.walkWeight = 0;
+  } else if (clip === 'shut') {
+    S.shutdown = time < 2.2;
+    if (time >= 2.2 && time < 2.25) rt.restartJolt = 0.45;
+    rt.shutPose += ((S.shutdown ? 1 : 0) - rt.shutPose) * Math.min(1, dt * 2.2);
+    rt.walkWeight = 0;
+  }
+  if (clip === 'turn' || clip === 'slip' || clip === 'slipJump' || clip === 'fall') updateAnim(dt);
+  if (treadmill && moving) {
+    rt.mech.root.position.x = 0;
+    rt.mech.root.position.z = 0;
+  }
+}
+
+function placeCam() {
+  rt.camera.position.set(
+    cam.target.x + cam.dist * Math.cos(cam.el) * Math.sin(cam.az),
+    cam.target.y + cam.dist * Math.sin(cam.el),
+    cam.target.z + cam.dist * Math.cos(cam.el) * Math.cos(cam.az),
+  );
+  rt.camera.lookAt(cam.target);
+}
+
+function resize() {
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  renderer.setSize(w, h, false);
+  rt.camera.aspect = w / Math.max(1, h);
+  rt.camera.updateProjectionMatrix();
+  const plot = document.getElementById('plot');
+  plot.width = plot.clientWidth * devicePixelRatio;
+  plot.height = plot.clientHeight * devicePixelRatio;
+}
+
+function record() {
+  const feet = rt.mech.legs.map(L => { const p = new THREE.Vector3(); L.ankle.getWorldPosition(p); return p; });
+  samples.push({
+    t: time / clipDuration(),
+    pelvis: rt.mech.pelvis.position.y,
+    roll: rt.mech.torso.rotation.z,
+    pitch: rt.mech.torso.rotation.x,
+    l: feet[0].y, r: feet[1].y,
+    slide: Math.hypot(feet[0].x, feet[0].z),
+  });
+  if (samples.length > 240) samples.shift();
+  if (ghostsOn && samples.length % 8 === 0) {
+    const g = rt.mech.root.clone(true);
+    g.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = 0.18; o.material.depthWrite = false; } });
+    scene.add(g);
+    history.push(g);
+    if (history.length > 3) scene.remove(history.shift());
+  }
+}
+
+function drawPlot() {
+  const c = document.getElementById('plot');
+  const ctx = c.getContext('2d');
+  const w = c.width, h = c.height;
+  ctx.clearRect(0, 0, w, h);
+  ctx.fillStyle = '#10141a'; ctx.fillRect(0, 0, w, h);
+  const series = [
+    ['pelvis', '#7dcea0'], ['roll', '#f0c36a'], ['pitch', '#7fb3ff'], ['l', '#e08a8a'], ['r', '#c9a0ff'],
+  ];
+  for (const [key, col] of series) {
+    ctx.strokeStyle = col; ctx.beginPath();
+    samples.forEach((s, i) => {
+      const x = (i / Math.max(1, samples.length - 1)) * w;
+      const v = key === 'pelvis' ? (s.pelvis - 2.2) / 1.2 : key === 'l' || key === 'r' ? s[key] / 1.2 : s[key];
+      const y = h * 0.5 - v * h * 0.35;
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+  }
+  const keys = clip.startsWith('limp') ? ANIM.keys.limp : ANIM.keys.walk;
+  ctx.fillStyle = '#fff';
+  for (const k of keys) ctx.fillRect(k.t * w - 1, 0, 2, 8 * devicePixelRatio);
+  const play = (time / clipDuration()) * w;
+  ctx.strokeStyle = '#fff'; ctx.beginPath(); ctx.moveTo(play, 0); ctx.lineTo(play, h); ctx.stroke();
+}
+
+const SLIDERS = {
+  walk: [['heavy.amp', 'Houpání TomCat', 0, 0.3], ['light.amp', 'Houpání TinyCat', 0, 0.3], ['shared.lateral', 'Boční posun', 0, 0.2], ['shared.idleAmp', 'Dech', 0, 0.1], ['heavy.stride', 'Krok TomCat', 0.4, 2], ['heavy.stepLift', 'Zdvih TomCat', 0.1, 0.8]],
+  run: [['heavy.runAmp', 'Houpání běhu', 0, 0.3], ['heavy.crouch', 'Přikrčení', 0, 0.3], ['shared.runSpeed', 'Rychlost běhu', 1, 8]],
+  back: [['shared.backSpeed', 'Rychlost couvání', 0.2, 1], ['shared.backStride', 'Krok couvání', 0.2, 1], ['shared.backLift', 'Zdvih couvání', 0.1, 1], ['heavy.backAmp', 'Houpání couvání', 0, 0.2]],
+  strafe: [['shared.strafeSpeed', 'Rychlost úkroku', 0.2, 1]],
+  turn: [['shared.shuffleLift', 'Zdvih přešlapu', 0.05, 0.6], ['heavy.turnAmp', 'Houpání otáčení', 0, 0.2], ['shared.limpShuffle', 'Kulhavé otáčení', 0.5, 2.5]],
+  arc: [['shared.arcHalf', 'Délka oblouku', 0.2, 0.8], ['shared.arcInner', 'Vnitřní krok', 0.3, 1.2], ['shared.arcOuter', 'Vnější krok', 0.6, 1.8], ['heavy.leanWalk', 'Náklon', 0, 0.2]],
+  limpL: [['shared.limpRollDeg', 'Náklon kulhání', 0, 25, '°'], ['shared.limpPhaseA', 'Fáze kroku', 0.15, 0.7], ['shared.limpDrag', 'Rychlost tahu', 0.05, 1], ['shared.limpImpact', 'Dopad', 0, 0.3], ['shared.sparkSize', 'Jiskry', 0.05, 0.8]],
+  idle: [['shared.idleFreq', 'Frekvence dechu', 0.2, 4, 'Hz'], ['shared.idleAmp', 'Dech', 0, 0.1], ['shared.idleFade', 'Útlum klidu', 0.2, 3, 's'], ['heavy.armLag', 'Zpoždění paží', 0.02, 0.4, 's']],
+  slip: [['shared.slipBlend', 'Přechod skluzu', 0.05, 0.8, 's'], ['shared.slipSlide', 'Skluz', 0.2, 1.5, 's'], ['shared.slipHold', 'Výdrž', 0.1, 1.2, 's'], ['shared.slipRecover', 'Návrat', 0.3, 2, 's'], ['shared.slipPitch', 'Předklon', 0, 0.8]],
+  fall: [['shared.fallLift', 'Zdvih po pádu', 0, 1.4], ['shared.fallDur', 'Pád', 0.3, 2, 's'], ['shared.standDur', 'Vstávání', 0.4, 2.5, 's']],
+  shut: [['shared.idleFade', 'Útlum klidu', 0.2, 3, 's']],
+};
+SLIDERS.limpR = SLIDERS.limpL;
+SLIDERS.slipJump = SLIDERS.slip;
+
+function getPath(path) {
+  return path.split('.').reduce((o, k) => o[k], ANIM);
+}
+function setPath(path, v) {
+  const parts = path.split('.');
+  const last = parts.pop();
+  parts.reduce((o, k) => o[k], ANIM)[last] = v;
+}
+
+function renderSliders() {
+  const box = document.getElementById('sliders');
+  box.innerHTML = '';
+  const group = document.createElement('div');
+  group.className = 'group';
+  group.innerHTML = '<h2>Parametry klipu</h2>';
+  const reset = document.createElement('button');
+  reset.textContent = 'Obnovit skupinu';
+  reset.onclick = () => { resetGroup(clip.startsWith('limp') ? 'limp' : 'shared'); save(); renderSliders(); };
+  group.appendChild(reset);
+  for (const [path, label, min, max, unit] of (SLIDERS[clip] || SLIDERS.walk)) {
+    const lab = document.createElement('label');
+    const val = getPath(path);
+    lab.innerHTML = `${label} <input type="range" min="${min}" max="${max}" step="0.01" value="${val}"> <b>${Number(val).toFixed(2)}${unit || ''}</b>`;
+    const input = lab.querySelector('input');
+    input.oninput = () => { setPath(path, Number(input.value)); lab.querySelector('b').textContent = Number(input.value).toFixed(2) + (unit || ''); save(); };
+    const one = document.createElement('button');
+    one.textContent = '↺';
+    one.onclick = () => { setPath(path, path.split('.').reduce((o, k) => o[k], ANIM_DEFAULT)); save(); renderSliders(); };
+    lab.appendChild(one);
+    group.appendChild(lab);
+  }
+  box.appendChild(group);
+  renderKeys();
+}
+
+function renderKeys() {
+  const box = document.getElementById('keys');
+  box.innerHTML = '';
+  const list = clip.startsWith('limp') ? ANIM.keys.limp : (clip === 'walk' || clip === 'run' ? ANIM.keys.walk : null);
+  if (!list) return;
+  list.forEach((k, i) => {
+    const b = document.createElement('button');
+    b.textContent = k.id;
+    b.onclick = () => showKey(list, i);
+    box.appendChild(b);
+  });
+}
+
+function showKey(list, i) {
+  const k = list[i];
+  const box = document.getElementById('sliders');
+  const group = document.createElement('div');
+  group.className = 'group';
+  group.innerHTML = `<h2>Klíč ${k.id}</h2>`;
+  for (const field of Object.keys(k)) {
+    if (field === 'id') continue;
+    const lab = document.createElement('label');
+    const min = field === 't' ? 0 : -0.4;
+    const max = field === 't' ? 1 : field === 'roll' ? 25 : 0.6;
+    lab.innerHTML = `${field} <input type="range" min="${min}" max="${max}" step="0.01" value="${k[field]}"> <b>${k[field]}</b>`;
+    lab.querySelector('input').oninput = (e) => { k[field] = Number(e.target.value); lab.querySelector('b').textContent = k[field]; save(); };
+    group.appendChild(lab);
+  }
+  box.appendChild(group);
+}
+
+function bind() {
+  const sel = document.getElementById('clip');
+  for (const [id, name] of CLIPS) { const o = document.createElement('option'); o.value = id; o.textContent = name; sel.appendChild(o); }
+  sel.onchange = () => { clip = sel.value; resetClip(); renderSliders(); };
+  document.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => {
+    document.querySelectorAll('[data-kind]').forEach(x => x.classList.toggle('on', x === b));
+    spawn(b.dataset.kind);
+  });
+  document.getElementById('play').onclick = () => { playing = !playing; document.getElementById('play').textContent = playing ? 'Pauza' : 'Přehrát'; };
+  document.getElementById('loop').onclick = (e) => { loop = !loop; e.target.classList.toggle('on', loop); };
+  document.getElementById('back').onclick = () => { playing = false; seek(Math.max(0, time - 1 / 30)); };
+  document.getElementById('fwd').onclick = () => { playing = false; seek(Math.min(clipDuration(), time + 1 / 30)); };
+  document.getElementById('scrub').oninput = (e) => { playing = false; seek((e.target.value / 1000) * clipDuration()); };
+  document.getElementById('rate').oninput = (e) => { rate = Number(e.target.value); document.getElementById('ratev').textContent = rate.toFixed(1).replace('.', ',') + '×'; };
+  document.getElementById('tread').onchange = (e) => { treadmill = e.target.checked; };
+  document.getElementById('ghost').onchange = (e) => { ghostsOn = e.target.checked; if (!ghostsOn) { history.forEach(g => scene.remove(g)); history.length = 0; } };
+  document.getElementById('copy').onclick = async () => {
+    const payload = document.getElementById('changedOnly').checked ? { version: 1, changed: changedAnim() } : { version: 1, anim: ANIM };
+    await navigator.clipboard.writeText(JSON.stringify(payload, null, 2));
+  };
+  document.getElementById('paste').onclick = async () => {
+    applyAnimJSON(JSON.parse(await navigator.clipboard.readText()));
+    save(); renderSliders();
+  };
+  document.getElementById('resetAll').onclick = () => { resetAnim(); localStorage.removeItem(STORE); renderSliders(); };
+  document.getElementById('toggle').onclick = () => document.getElementById('panel').classList.toggle('collapsed');
+  let drag = null;
+  canvas.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); });
+  canvas.addEventListener('pointermove', e => {
+    if (!drag) return;
+    cam.az -= (e.clientX - drag.x) * 0.008;
+    cam.el = Math.max(0.1, Math.min(1.2, cam.el + (e.clientY - drag.y) * 0.008));
+    drag = { x: e.clientX, y: e.clientY };
+  });
+  canvas.addEventListener('pointerup', () => { drag = null; });
+  canvas.addEventListener('wheel', e => { cam.dist = Math.max(3, Math.min(22, cam.dist + e.deltaY * 0.01)); }, { passive: true });
+  addEventListener('resize', resize);
+}
+
+loadSaved();
+bind();
+spawn('heavy');
+renderSliders();
+resize();
+
+function frame() {
+  requestAnimationFrame(frame);
+  const dt = Math.min(rt.clock.getDelta(), 0.05) * (playing ? rate : 0);
+  if (playing || dt === 0) drive(playing ? dt : 0);
+  const t = rt.clock.elapsedTime;
+  poseMech(t, Math.max(dt, 0.0001));
+  updateSmoke(dt, t);
+  updateDust(dt);
+  updateSparks(dt);
+  if (playing) record();
+  placeCam();
+  renderer.render(scene, rt.camera);
+  drawPlot();
+  document.getElementById('scrub').value = String(Math.round((time / clipDuration()) * 1000));
+}
+frame();
+
+window.__lab = { ANIM, sampleKeys, state: () => ({ clip, time, kind }) };

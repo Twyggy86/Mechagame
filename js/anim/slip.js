@@ -1,15 +1,13 @@
 import * as THREE from 'three';
-import { MECH_SCALE, SLIP_BLEND, SLIP_RUN_SLIDE, mechTime } from '../data/rules.js';
+import { ANIM } from '../data/anim-config.js';
+import { MECH_SCALE, mechTime } from '../data/rules.js';
 import { dirAngle, shortAngle } from '../core/hex.js';
 import { rt } from '../core/runtime.js';
 import { S } from '../core/state.js';
 import { groundAt } from '../core/world.js';
 import { captureFeet, releaseFeet, restFootWorld, smooth } from './feet.js';
 
-const SLIDE_T = 0.65;
-const HOLD_T = 0.5;
-const RECOVER_T = 1.15;
-export const SLIP_DUR = SLIDE_T + HOLD_T + RECOVER_T;
+export const SLIP_DUR = 2.3;
 
 function footY(idx, x, z) {
   return groundAt(x, z) + rt.mech.legs[idx].ankleH * MECH_SCALE;
@@ -66,8 +64,8 @@ function planSlip(a) {
   rt.slipHoldBob = rt.mech.pelvis.position.y - rt.mech.pelvisY;
   rt.slipHoldPitch = rt.mech.torso.rotation.x;
   rt.slipHoldRoll = rt.mech.torso.rotation.z;
-  a.blend = SLIP_BLEND;
-  a.runSlide = a.fromRun ? SLIP_RUN_SLIDE * MECH_SCALE : 0;
+  a.blend = ANIM.shared.slipBlend;
+  a.runSlide = a.fromRun ? ANIM.shared.slipRunSlide * MECH_SCALE : 0;
   a.root0 = rt.mech.root.position.clone();
   a.yaw0 = rt.mech.root.rotation.y;
   a.yaw1 = dirAngle(S.facing);
@@ -80,9 +78,9 @@ function planSlip(a) {
   const dist = (rt.mech.kind === 'light' ? 1.35 : 1.15) * MECH_SCALE;
   a.slideEnd = a.slideStart.clone().addScaledVector(fwd, dist);
   placeOnGround(a.slideEnd, a.slideLeg);
-  a.slideT = mechTime(SLIDE_T);
-  a.holdT = mechTime(HOLD_T);
-  a.recoverT = mechTime(RECOVER_T);
+  a.slideT = mechTime(ANIM.shared.slipSlide);
+  a.holdT = mechTime(ANIM.shared.slipHold);
+  a.recoverT = mechTime(ANIM.shared.slipRecover);
   a.dur = a.slideT + a.holdT + a.recoverT;
   a.planned = true;
   a.recover = null;
@@ -143,14 +141,14 @@ export function updateSlip(a, dt) {
     setFoot(a.rearLeg, a.rearPos, a.yaw0);
     rt.mech.root.rotation.y = a.yaw0;
     rt.slipDrop = Math.max(dropForFeet() * u, -(rt.slipHoldBob || 0) * (1 - u));
-    rt.slipPitch = 0.32 * u + (rt.slipHoldPitch || 0) * (1 - u);
+    rt.slipPitch = ANIM.shared.slipPitch * u + (rt.slipHoldPitch || 0) * (1 - u);
   } else if (ts < a.slideT + a.holdT) {
     rt.slipPhase = 'hold';
     setFoot(a.slideLeg, a.slideEnd, a.yaw0);
     setFoot(a.rearLeg, a.rearPos, a.yaw0);
     rt.mech.root.rotation.y = a.yaw0;
     rt.slipDrop = dropForFeet();
-    rt.slipPitch = 0.32;
+    rt.slipPitch = ANIM.shared.slipPitch;
   } else {
     rt.slipPhase = 'recover';
     if (!a.recover) planRecover(a);
@@ -171,7 +169,7 @@ export function updateSlip(a, dt) {
       stepFoot(a.recover.slideFrom, a.recover.slideTo, (u - 0.5) / 0.5, a.slideLeg, yaw);
     }
     rt.slipDrop = dropForFeet() * (1 - smooth(u));
-    rt.slipPitch = 0.32 * (1 - smooth(u));
+    rt.slipPitch = ANIM.shared.slipPitch * (1 - smooth(u));
   }
 
   if (ts >= a.dur) {
