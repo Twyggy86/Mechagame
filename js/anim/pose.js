@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { MECH_SCALE } from '../data/rules.js';
+import { ANIM } from '../data/anim-config.js';
 import { shortAngle } from '../core/hex.js';
 import { rt } from '../core/runtime.js';
 import { S } from '../core/state.js';
@@ -7,6 +8,8 @@ import { groundAt } from '../core/world.js';
 import { poseLegWorld } from '../models/legs.js';
 import { smooth } from './feet.js';
 import { mixPose } from './mixer.js';
+import { spawnSurfaceFx } from './smoke.js';
+import { surfaceAt } from '../fx/surface.js';
 import { applyFallRoot } from './slip/fall.js';
 
 const _v = new THREE.Vector3();
@@ -71,7 +74,167 @@ export function poseMech(t, dt) {
     } else if (rt.stanceLock) {
       rt.stanceLock[idx] = null;
     }
-    poseLegWorld(L, target, pitch, footYaw);
+    const jump = rt.anims[0];
+    if (jump?.type === 'jump' && jump.land && !rt.slipPhase) {
+      applyLandingFoot(m, L, idx, jump, target);
+    } else if (jump?.type === 'jump' && jump.feet?.[idx] && !rt.slipPhase) {
+      applyJumpFoot(m, L, jump, jump.feet[idx], target);
+    } else {
+      poseLegWorld(L, target, pitch, footYaw);
+    }
   });
+  if (pose.stepFx && m.legs[pose.stepFx.leg] && !pose.jump) {
+    // Emit after posing so the surface is resolved where this foot is actually planted.
+    const idx = pose.stepFx.leg, L = m.legs[idx];
+    const f = (rt.stanceLock && rt.stanceLock[idx]) ? rt.stanceLock[idx].clone() : L.ankle.getWorldPosition(new THREE.Vector3());
+    f.y = groundAt(f.x, f.z);
+    spawnSurfaceFx(pose.stepFx.event, f, surfaceAt(f.x, f.z), pose.stepFx.scale);
+  }
   rt.lastPose = pose;
+}
+
+// Feet stay pinned in world space during ignition and push-off. Each leg releases on its own
+// and blends from its release pose into the flight pose through the existing reverse-knee IK.
+function applyJumpFoot(m, L, jump, pin, target, allowGroundClamp = true) {
+  const J = ANIM.shared.jump || {};
+  const s = jump.e - Math.max(0, J.groundHoldSec || 0);
+  const pinnedYaw = shortAngle(pin.yaw - m.root.rotation.y);
+  const joints = [L.hip, L.knee, L.ankle];
+
+  if (pin.releasedAt === null) {
+    poseLegWorld(L, pin.pos, pin.pitch, pinnedYaw);
+    const hip = L.hip.getWorldPosition(new THREE.Vector3());
+    const scale = m.root.getWorldScale(new THREE.Vector3()).x || 1;
+    const full = (L.L1 + L.L2) * scale;
+    const reach = hip.distanceTo(pin.pos) / full;
+    const limit = THREE.MathUtils.clamp(J.liftFootReleaseReach ?? 0.97, 0, 1);
+    const accel = Math.max(0, J.liftAccelSec || 0);
+    if (s <= 0 || (reach < limit && s < accel)) {
+      pin.lastTime = s;
+      pin.lastReach = reach;
+      return;
+    }
+
+    // Estimate when the threshold was crossed between frames, avoiding an over-straight release pose.
+    const lastTime = Math.max(0, pin.lastTime ?? s);
+    let releasedAt = s;
+    if (reach >= limit && pin.lastReach != null && pin.lastReach < limit && reach > pin.lastReach) {
+      const f = (limit - pin.lastReach) / (reach - pin.lastReach);
+      releasedAt = lastTime + (s - lastTime) * f;
+    }
+    if (s >= accel) releasedAt = Math.min(releasedAt, accel);
+    pin.releasedAt = releasedAt;
+    pin.releaseReason = reach >= limit ? 'reach' : 'time';
+
+    if (reach > limit) {
+      const atLimit = hip.clone().add(pin.pos.clone().sub(hip).setLength(limit * full));
+      poseLegWorld(L, atLimit, pin.pitch, pinnedYaw);
+    }
+    pin.releaseRot = joints.map(j => j.rotation.clone());
+  }
+
+  const blendSec = Math.max(0, J.liftFootReleaseBlendSec ?? 0.25);
+  const release = blendSec > 0 ? smooth(THREE.MathUtils.clamp((s - pin.releasedAt) / blendSec, 0, 1)) : 1;
+  const landing = THREE.MathUtils.clamp(rt.jumpLegBlend ?? 1, 0, 1);
+
+  const configured = L.side > 0 ? (J.flightKneeAngleLeftDeg ?? 160) : (J.flightKneeAngleRightDeg ?? 145);
+  const deg = THREE.MathUtils.clamp(Number.isFinite(configured) ? configured : 160, 30, 180);
+  const knee = THREE.MathUtils.degToRad(deg);
+  const d = Math.sqrt(Math.max(0, L.L1 * L.L1 + L.L2 * L.L2 - 2 * L.L1 * L.L2 * Math.cos(knee)));
+  const base = Math.atan2(L.A[1] - L.H[1], -(L.A[0] - L.H[0]));
+
+  L.hip.rotation.set(0, 0, 0);
+  L.hip.updateWorldMatrix(true, false);
+  const flight = L.hip.localToWorld(new THREE.Vector3(
+    0,
+    L.H[0] - d * Math.cos(base),
+    L.H[1] + d * Math.sin(base),
+  ));
+  poseLegWorld(L, flight, 0, 0);
+  const desired = joints.map(j => j.rotation.clone());
+
+  if (landing < 1) {
+    const ref = new THREE.Vector3();
+    m.root.localToWorld(ref.set(L.hip.position.x, 0, L.A[1]));
+    ref.y = Math.max(target.y, m.root.position.y + L.ankleH * MECH_SCALE);
+    poseLegWorld(L, ref, 0, 0);
+    joints.forEach((j, i) => {
+      const r = j.rotation, f = desired[i];
+      f.set(r.x + (f.x - r.x) * landing, r.y + (f.y - r.y) * landing, r.z + (f.z - r.z) * landing);
+    });
+  }
+
+  joints.forEach((j, i) => {
+    const b = pin.releaseRot[i], f = desired[i];
+    j.rotation.set(b.x + (f.x - b.x) * release, b.y + (f.y - b.y) * release, b.z + (f.z - b.z) * release);
+  });
+
+  // Keep the airborne feet above the terrain, e.g. when crossing a raised hex.
+  L.hip.updateWorldMatrix(true, true);
+  const ankle = L.ankle.getWorldPosition(new THREE.Vector3());
+  const minY = groundAt(ankle.x, ankle.z) + L.ankleH * MECH_SCALE;
+  if (allowGroundClamp && ankle.y < minY) {
+    ankle.y = minY;
+    poseLegWorld(L, ankle, 0, pinnedYaw * (1 - release));
+  }
+}
+
+
+// Soft floor: a descending foot eases onto the ground and arrives with zero vertical speed,
+// instead of being clamped the frame it crosses the terrain.
+function softFloorY(y, floor, h0) {
+  const d = y - floor;
+  if (d >= h0) return y;
+  // Hold the foot above the descending flight path and ease it onto the ground
+  // after the unconstrained path would have crossed, arriving with zero vertical speed.
+  const h1 = h0;
+  if (d <= -h1) return floor;
+  const u = (d + h1) / (h0 + h1);
+  const m = (h0 + h1) / h0;
+  const q = (u * u * u - u * u) * m + u * u * (3 - 2 * u);
+  return floor + h0 * q;
+}
+
+// Landing: legs reach from the flight pose to the final stance targets, then stay pinned there.
+function applyLandingFoot(m, L, idx, jump, target) {
+  const J = ANIM.shared.jump || {};
+  const plan = jump.land;
+  const hold = Math.max(0, J.groundHoldSec || 0);
+  const s = jump.e - hold;
+  const goal = plan.feet[idx];
+  const joints = [L.hip, L.knee, L.ankle];
+  const goalYaw = shortAngle(goal.yaw - m.root.rotation.y);
+
+  if (s >= plan.contact[idx]) {
+    poseLegWorld(L, goal.pos, 0, goalYaw);
+    return;
+  }
+
+  // Current flight pose, without the terrain clamp: the reach itself eases the foot onto the ground.
+  const pin = jump.feet[idx];
+  applyJumpFoot(m, L, jump, pin, target, false);
+  const reachSec = Math.max(0.01, J.landReachSec ?? 0.3);
+  const reachStart = plan.contact[idx] - reachSec;
+  const ankle = L.ankle.getWorldPosition(new THREE.Vector3());
+  const minY = groundAt(ankle.x, ankle.z) + L.ankleH * MECH_SCALE;
+  const softH = 0.55 * MECH_SCALE;
+  const softY = softFloorY(ankle.y, minY, softH);
+  if (s <= reachStart) {
+    if (softY !== ankle.y) {
+      ankle.y = softY;
+      poseLegWorld(L, ankle, 0, shortAngle(pin.yaw - m.root.rotation.y));
+    }
+    return;
+  }
+  const w = smooth(THREE.MathUtils.clamp((s - reachStart) / reachSec, 0, 1));
+  // World-space blend. Smoothstep has zero slope at both ends, so the foot keeps the
+  // flight velocity when the reach starts and arrives at the stance with zero velocity.
+  const fromY = softY;
+  const pos = ankle.clone();
+  pos.x += (goal.pos.x - ankle.x) * w;
+  pos.z += (goal.pos.z - ankle.z) * w;
+  pos.y = fromY + (goal.pos.y - fromY) * w;
+  const floor = groundAt(pos.x, pos.z) + L.ankleH * MECH_SCALE;
+  if (pos.y < floor) pos.y = floor;
+  poseLegWorld(L, pos, 0, goalYaw);
 }

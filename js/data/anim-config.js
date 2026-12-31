@@ -19,8 +19,8 @@ const walkKeys = () => ([
 ]);
 
 export const ANIM_DEFAULT = {
-  heavy: { amp: 0.11, runAmp: 0.16, turnAmp: 0.06, backAmp: 0.07, crouch: 0.10, roll: 0.032, armLag: 0.14, shake: 0.045, leanWalk: 0.062, leanRun: 0.12, leanBack: 0.028, leanRate: 4.2, stride: 1.05, stepLift: 0.40, slipTempo: 0.84, slipDrop: 0.34, slipShake: 0.08, slipStagger: 0.42, slipFlail: 0.32 },
-  light: { amp: 0.07, runAmp: 0.11, turnAmp: 0.04, backAmp: 0.045, crouch: 0.07, roll: 0.024, armLag: 0.08, shake: 0, leanWalk: 0.055, leanRun: 0.11, leanBack: 0.024, leanRate: 8.5, stride: 1.35, stepLift: 0.46, slipTempo: 1.22, slipDrop: 0.22, slipShake: 0.03, slipStagger: 0.28, slipFlail: 0.55 },
+  heavy: { amp: 0.11, runAmp: 0.16, turnAmp: 0.06, backAmp: 0.07, crouch: 0.10, roll: 0.032, armLag: 0.14, shake: 0.045, leanWalk: 0.062, leanRun: 0.12, leanBack: 0.028, leanRate: 4.2, stride: 1.05, stepLift: 0.40, slipTempo: 0.84, slipDrop: 0.34, slipShake: 0.08, slipStagger: 0.42, slipFlail: 0.32, stepFxScale: 1 },
+  light: { amp: 0.07, runAmp: 0.11, turnAmp: 0.04, backAmp: 0.045, crouch: 0.07, roll: 0.024, armLag: 0.08, shake: 0, leanWalk: 0.055, leanRun: 0.11, leanBack: 0.024, leanRate: 8.5, stride: 1.35, stepLift: 0.46, slipTempo: 1.22, slipDrop: 0.22, slipShake: 0.03, slipStagger: 0.28, slipFlail: 0.55, stepFxScale: 0.7 },
   shared: {
     walkSpeed: 3.3,
     runSpeed: 5.4,
@@ -75,6 +75,56 @@ export const ANIM_DEFAULT = {
     lateral: 0.05,
     armSwing: 0.10,
     jumpLift: 0.35,
+    // Jump start: jets ignite, dust burst, mech stays on the ground, then lifts off smoothly.
+    // Times are real seconds (not scaled by the movement-speed slider).
+    jump: {
+      groundHoldSec: 1.0,   // seconds on the ground after ignition before lift-off
+      liftAccelSec: 2.0,    // seconds to accelerate from speed 0 to the normal flight speed
+      braceCrouch: 0.05,    // subtle crouch while bracing on the ground (0 = none)
+      braceShake: 0.012,    // subtle shake while the jets burn on the ground (0 = none)
+      // Interior knee angles in flight (180 = straight). Left/right are from the pilot's view.
+      flightKneeAngleLeftDeg: 160,
+      flightKneeAngleRightDeg: 145,
+      flightLegLowerSec: 0, // seconds before touchdown used to return the legs to the landing pose
+      liftFootReleaseReach: 0.97,   // release each pinned foot when hip-to-foot distance reaches this share of leg length
+      liftFootReleaseBlendSec: 1.5,// seconds for a released foot to blend into its flight pose
+      liftVerticalBias: 0.6,        // 0 = original arc, 1 = fully vertical at the start of lift-off
+      liftVerticalPhaseSec: 1.2,    // initial lift-off time with reduced horizontal travel
+      liftHorizontalRampSec: 1.5,   // time after that phase to smoothly rejoin the original flight arc
+      // Jump landing. Times are real seconds; distances are mech units (scaled by mech size).
+      landReachSec: 0.3,            // before touchdown: legs reach down/forward from the flight pose to the foot targets
+      landFootStaggerSec: 0.08,     // the leading foot touches down this much earlier than the other
+      landCrouchDepth: 0.5,         // pelvis drop at full compression (deeper than the start brace)
+      landCrouchSec: 0.14,          // fast compression after contact
+      landRecoverSec: 0.75,         // slow rise back to standing
+      landBounce: 0.12,             // small spring overshoot while rising (share of crouch depth)
+      landTorsoPitchDeg: 12,         // slight forward torso pitch during absorption
+      landLeanBackDeg: 10,          // backward torso lean while the legs reach forward
+      landArmLagSec: 0.18,          // arms/weapons lag behind the pelvis and swing down, then settle
+      landArmSwingDeg: 12,          // how far the arms swing down on landing (degrees)
+      landArmDropSec: 0.35,         // time for the arms to swing down (smooth)
+      landArmRecoverSec: 1.0,       // time for the arms to return
+      landBrakeSpeedThreshold: 2.0, // brake thrust only if horizontal speed before landing exceeds this (world units/s)
+      landBrakeSec: 0.6,            // duration of the brake thrust before touchdown
+      landMaxAbsorbSpeed: 1.3,      // horizontal speed the brake reduces to (world units/s)
+      landLeadPerSpeed: 0.22,       // pelvis-behind-feet distance at touchdown per unit of residual speed (s)
+      landMaxLead: 0.6,             // maximum pelvis-behind-feet distance (mech units)
+      landRetroBurstSec: 0,      // short retro flare just before contact when not braking (0 = off; jets fire only when braking)
+      landDust: {
+        count: 30,                  // dust particles in the landing ring (stronger than ignition)
+        radius: 2.3,                // how far the landing dust spreads
+        lifetime: 1.7,              // seconds until landing dust fades
+        rise: 1.0,                  // upward speed of landing dust
+      },
+      landCameraShake: { amp: 0.07, sec: 0.3 }, // subtle shake at contact, scaled by jump height
+      dust: {
+        count: 18,          // dust particles in the ignition burst
+        radius: 1.5,        // how far the dust spreads from the feet (mech units)
+        lifetime: 1.5,      // seconds until a dust particle fades out
+        swirl: 1.4,         // swirl speed around the mech (rad/s, 0 = straight radial)
+        rise: 0.8,          // upward speed of the kicked-up dust (mech units/s)
+      },
+    },
     transition: {
       blendTime: 0.25,
       pairs: { 'walk>slip': 0.22, 'run>slip': 0.18, 'jump>slip': 0.2, 'back>slip': 0.22, 'strafe>slip': 0.22, 'arc>slip': 0.2, 'limp>slip': 0.22, 'idle>slip': 0.18, 'slip>idle': 0.24, 'slip>walk': 0.22, 'walk>run': 0.25 },
