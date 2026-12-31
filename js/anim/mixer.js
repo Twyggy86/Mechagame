@@ -4,7 +4,8 @@ import { ANIM } from '../data/anim-config.js';
 import { LIMP_THRESHOLD, MECH_SCALE } from '../data/rules.js';
 import { rt } from '../core/runtime.js';
 import { S, legDmgIndex } from '../core/state.js';
-import { spawnDust } from './smoke.js';
+
+import { smooth } from './feet.js';
 import { clipById } from './clips/registry.js';
 import { blendTime, matchEntry, resolveClip } from './transition.js';
 
@@ -56,7 +57,15 @@ export function mixPose(t, dt) {
     ctx.footfall = true;
     rt.lastMovedFoot = rt.landLeg;
     if (bob.shake) rt.camShake = bob.shake * MECH_SCALE;
-    if (m.kind === 'heavy') spawnDust(2);
+    // Footstep surface effects are on for every mech by default; a mech kind can opt out
+    // with stepFx: false or scale them with stepFxScale in ANIM[kind].
+    const kindCfg = ANIM[m.kind] || {};
+    if (kindCfg.stepFx !== false) {
+      // The foot starting its stance at this phase boundary plants now.
+      const planting = ((contact % 2) + 2) % 2 === 0 ? -1 : 1;
+      const idx = m.legs.findIndex(L => (L.side > 0 ? 1 : -1) === planting);
+      ctx.stepFx = { leg: idx >= 0 ? idx : 0, event: rt.gaitRun ? 'run' : 'step', scale: kindCfg.stepFxScale ?? 1 };
+    }
   }
   if (limpIdx >= 0 && w > 0.05 && !controlled) {
     const u = ((rt.gaitDist / Math.max(0.2, stride)) % 1 + 1) % 1;
@@ -65,7 +74,7 @@ export function mixPose(t, dt) {
       ctx.limpLand = true;
       rt.limpImpact = 1;
       if (bob.shake) rt.camShake = bob.shake * MECH_SCALE * 1.35;
-      spawnDust(4);
+      ctx.stepFx = (ANIM[m.kind] || {}).stepFx === false ? null : { leg: 1 - limpIdx, event: 'step', scale: 2 * ((ANIM[m.kind] || {}).stepFxScale ?? 1) }; // healthy foot lands harder while limping
       rt.sparkBurst = 8;
     }
     rt.limpPhase = phase;
@@ -88,6 +97,7 @@ export function mixPose(t, dt) {
     arms: [0, 0],
     feet: sampled.feet,
     useFootCtl: !!sampled.useFootCtl || controlled,
+    stepFx: ctx.stepFx || null,
     jump: !!sampled.jump,
     fallPose: rt.fallPose,
   };
@@ -120,6 +130,45 @@ export function mixPose(t, dt) {
   }
 
   if (clipId === 'jump') pose.pelvis.y += sampled.pelvis.y;
+  if (rt.jumpBrace > 0.001 && clipId === 'jump') {
+    // Subtle brace while the jets burn and the mech is still on the ground.
+    const J = ANIM.shared.jump || {};
+    const b = rt.jumpBrace;
+    pose.pelvis.y -= b * (J.braceCrouch ?? 0.05) * MECH_SCALE;
+    const sh = b * (J.braceShake ?? 0.012) * MECH_SCALE;
+    pose.pelvis.x += Math.sin(rt.clock.elapsedTime * 47) * sh;
+    pose.pelvis.z += Math.sin(rt.clock.elapsedTime * 39 + 1.3) * sh;
+  }
+  if (rt.jumpLand && rt.anims[0]?.type === 'jump') {
+    const J = ANIM.shared.jump || {};
+    const plan = rt.jumpLand;
+    const hold = Math.max(0, J.groundHoldSec || 0);
+    const s = rt.anims[0].e - hold;
+    const deg = Math.PI / 180;
+    const reachSec = Math.max(0.01, J.landReachSec ?? 0.3);
+    const firstContact = plan.contact[plan.first];
+    // Lean back while the legs reach forward, easing in before the first contact.
+    const leanIn = smooth(THREE.MathUtils.clamp((s - (firstContact - reachSec - 0.15)) / (reachSec + 0.15), 0, 1));
+    const after = Math.max(0, s - plan.F);
+    const settle = 1 - smooth(THREE.MathUtils.clamp(after / Math.max(0.05, plan.crouchSec + plan.recoverSec), 0, 1));
+    const leanBack = (J.landLeanBackDeg ?? 10) * deg * leanIn * (s < plan.F ? 1 : settle);
+    // Slight forward pitch during absorption, peaking at full compression.
+    const tc = s - firstContact;
+    let fwd = 0;
+    if (tc > 0) {
+      const span = plan.crouchSec + plan.recoverSec;
+      const fp = Math.sin(Math.PI * THREE.MathUtils.clamp(tc / span, 0, 1));
+      fwd = (J.landTorsoPitchDeg ?? 6) * deg * fp * fp;
+    }
+    pose.torso.pitch += fwd - leanBack;
+    if (rt.jumpLandCrouch) pose.pelvis.y -= rt.jumpLandCrouch;
+    // Arms lag the pelvis compression and settle afterwards.
+    const lag = Math.max(0, J.landArmLagSec ?? 0.18);
+    const armDrop = tc > lag ? landArmCurve(tc - lag, J) : 0;
+    const armAmp = (J.landArmSwingDeg ?? 12) * deg;
+    pose.arms[0] += armDrop * armAmp;
+    pose.arms[1] += armDrop * armAmp;
+  }
   if (clipId === 'turn') pose.pelvis.y += sampled.pelvis.y;
   if (rt.slipPhase) {
     pose.pelvis.y -= rt.slipDrop || 0;
@@ -212,4 +261,14 @@ function pickClip(controlled, limpIdx, w) {
   if (rt.gaitRun && w > 0.001) return 'run';
   if (w > 0.001) return 'walk';
   return 'idle';
+}
+
+function landArmCurve(tc, J) {
+  if (tc <= 0) return 0;
+  const down = Math.max(0.02, J.landArmDropSec ?? 0.35);
+  const back = Math.max(0.02, J.landArmRecoverSec ?? 1.0);
+  if (tc < down) { const a = tc / down; return a * a * (3 - 2 * a); }
+  const r = (tc - down) / back;
+  if (r >= 1) return 0;
+  return 1 - r * r * (3 - 2 * r);
 }

@@ -1,0 +1,11 @@
+{
+  "name": "mechagame",
+  "private": true,
+  "description": "Mechagame web prototype (Three.js). No build is needed to run the game; the build script only makes standalone file:// copies.",
+  "scripts": {
+    "build:standalone": "node tools/build-standalone.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}

@@ -20,7 +20,13 @@ export function resize() {
 export function placeCamera() {
   const el = Math.atan(1 / Math.SQRT2); // true isometric elevation ~35.26°
   const d = 70;
-  const shake = rt.camShake || 0;
+  let shake = rt.camShake || 0;
+  // Landing shake fades in instead of jumping to full offset on the contact frame.
+  if (rt.landShakeAmp) {
+    const env = Math.sin(Math.PI * Math.min(1, (rt.landShakeT || 0) / rt.landShakeDur));
+    shake += rt.landShakeAmp * env * Math.sin((rt.landShakeT || 0) * 55);
+    if ((rt.landShakeT || 0) >= rt.landShakeDur) rt.landShakeAmp = 0;
+  }
   rt.camera.position.set(
     rt.cam.target.x + d * Math.cos(el) * Math.sin(rt.cam.az) + shake,
     rt.cam.target.y + d * Math.sin(el) + shake * 0.4,
