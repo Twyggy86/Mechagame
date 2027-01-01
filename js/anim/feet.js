@@ -78,16 +78,80 @@ export function updateShuffle(a, u) {
       f.pitch = -0.12 * Math.sin(Math.PI * q);
     }
   }
-  if (a.limp >= 0) {
-    const d = rt.footCtl[a.limp];
-    const rest = restFootWorld(a.limp, rt.mech.root.rotation.y);
-    d.pos.x += (rest.x - d.pos.x) * Math.min(1, ANIM.shared.limpDrag);
-    d.pos.z += (rest.z - d.pos.z) * Math.min(1, ANIM.shared.limpDrag);
-    rt.limpCycleU = u;
-    d.pos.y = rest.y;
-    d.yaw = rt.mech.root.rotation.y;
-    d.pitch = 0;
-    rt.limpDrag = true;
-    rt.limpPhase = 'B';
+  if (a.limp >= 0) updateLimpTurn(a, u);
+}
+
+// Limp turn: unload, healthy sideways step with body rotation, transfer, damaged slide, settle.
+function updateLimpTurn(a, u) {
+  const damaged = a.limp;
+  const healthy = 1 - damaged;
+  const A = ANIM.shared;
+  const parts = [
+    Math.max(0.05, A.limpUnloadSec ?? 0.28),
+    Math.max(0.05, A.limpHealthyStepSec ?? 0.42),
+    Math.max(0.05, A.limpTransferSec ?? 0.38),
+    Math.max(0.05, A.limpDragSec ?? 0.55),
+    Math.max(0.05, A.limpSettleSec ?? 0.36),
+  ];
+  const sum = parts.reduce((x, y) => x + y, 0);
+  const b1 = parts[0] / sum;
+  const b2 = b1 + parts[1] / sum;
+  const b3 = b2 + parts[2] / sum;
+  const b4 = b3 + parts[3] / sum;
+  let phase = 'settle';
+  if (u < b1) phase = 'unload';
+  else if (u < b2) phase = 'healthy';
+  else if (u < b3) phase = 'transfer';
+  else if (u < b4) phase = 'drag';
+  rt.limpPhase = phase;
+  rt.limpTurnPhase = phase;
+  rt.limpTurnU = u;
+  rt.limpTurnBounds = [b1, b2, b3, b4];
+
+  // Body rotates only while the healthy leg makes the sideways step.
+  let yawU = 0;
+  if (u >= b2) yawU = 1;
+  else if (u > b1) yawU = smooth((u - b1) / Math.max(1e-4, b2 - b1));
+  rt.mech.root.rotation.y = a.from + a.delta * yawU;
+
+  const hf = rt.footCtl[healthy];
+  const df = rt.footCtl[damaged];
+  if (!a.limpTurn) {
+    a.limpTurn = {
+      h0: hf.pos.clone(), hYaw0: hf.yaw,
+      d0: df.pos.clone(), dYaw0: df.yaw,
+    };
   }
+  const T = a.limpTurn;
+  const hLand = restFootWorld(healthy, a.toN);
+  const dLand = restFootWorld(damaged, a.toN);
+
+  if (u < b1) {
+    hf.pos.copy(T.h0); df.pos.copy(T.d0);
+  } else if (u < b2) {
+    const q = smooth((u - b1) / Math.max(1e-4, b2 - b1));
+    hf.pos.copy(T.h0).lerp(hLand, q);
+    const lift = Math.sin(Math.PI * ((u - b1) / Math.max(1e-4, b2 - b1)));
+    hf.pos.y = T.h0.y + (hLand.y - T.h0.y) * q + ANIM.shared.shuffleLift * MECH_SCALE * lift * lift;
+    hf.yaw = T.hYaw0 + shortAngle(a.toN - T.hYaw0) * q;
+    df.pos.copy(T.d0);
+    df.pos.y = groundAt(df.pos.x, df.pos.z) + rt.mech.legs[damaged].ankleH * MECH_SCALE;
+  } else {
+    hf.pos.copy(hLand);
+    hf.yaw = a.toN;
+    if (u < b3) {
+      df.pos.copy(T.d0);
+    } else if (u < b4) {
+      const q = smooth((u - b3) / Math.max(1e-4, b4 - b3));
+      df.pos.copy(T.d0).lerp(dLand, q);
+      rt.limpDrag = true;
+    } else {
+      df.pos.copy(dLand);
+    }
+    df.pos.y = groundAt(df.pos.x, df.pos.z) + rt.mech.legs[damaged].ankleH * MECH_SCALE;
+    df.yaw = a.toN;
+  }
+  df.pitch = 0;
+  hf.pitch = 0;
+  if (phase !== 'drag') rt.limpDrag = false;
 }

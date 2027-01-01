@@ -7,6 +7,7 @@ import { buildHeavy, buildLight } from '../models/index.js';
 import { poseMech } from '../anim/pose.js';
 import { updateAnim, queueTurn } from '../anim/queue.js';
 import { releaseFeet } from '../anim/feet.js';
+import { damagedLegIndex, limpTravelSpeed } from '../anim/limp.js';
 import { updateDust, updateSmoke, updateSparks } from '../anim/smoke.js';
 import { updateSlipFx, clearSlipFx } from '../anim/slip/terrain.js';
 import { dirAngle } from '../core/hex.js';
@@ -68,7 +69,8 @@ function spawn(next) {
   resetClip();
 }
 
-function resetClip() {
+let limpLabHold = null;
+function resetClip(fromLoop) {
   time = 0;
   rt.anims.length = 0;
   rt.gaitDist = 0;
@@ -99,8 +101,12 @@ function resetClip() {
   rt.mech.root.userData.shifted = false;
   history.length = 0;
   samples.length = 0;
-  if (clip === 'limpL') S.legDmg = [85, 0];
-  if (clip === 'limpR') S.legDmg = [0, 85];
+  if (clip === 'limpL' || clip === 'limpR') {
+    if (fromLoop && limpLabHold === 'repaired') S.legDmg = [0, 0];
+    else if (clip === 'limpL') S.legDmg = [85, 0];
+    else S.legDmg = [0, 85];
+    if (!fromLoop) limpLabHold = 'damaged';
+  } else if (!fromLoop) limpLabHold = null;
   if (clip === 'turn') queueTurn(dirAngle(1), 1, false);
   if (clip === 'slip') {
     ground.material.color.setHex(TERRAIN_COLOR[slipUi.terrain] || TERRAIN_COLOR.plain);
@@ -145,14 +151,18 @@ function drive(dt) {
   const dur = clipDuration();
   time += dt;
   if (time > dur) {
-    if (loop) resetClip();
+    if (loop) resetClip(true);
     else { time = dur; playing = false; }
   }
   const slipWarm = clip === 'slip' && time < 0.7 && slipUi.entry !== 'stand';
   const moving = clip === 'walk' || clip === 'run' || clip === 'back' || clip === 'strafe' || clip === 'arc' || clip === 'limpL' || clip === 'limpR' || slipWarm;
   if (moving) {
     const gait = slipWarm ? slipUi.entry : clip;
-    const speed = slipWarm ? slipUi.speed : (gait === 'run' ? ANIM.shared.runSpeed : ANIM.shared.walkSpeed) * (gait === 'back' ? ANIM.shared.backSpeed : gait === 'strafe' ? ANIM.shared.strafeSpeed : 1);
+    let speed = slipWarm ? slipUi.speed : (gait === 'run' ? ANIM.shared.runSpeed : ANIM.shared.walkSpeed) * (gait === 'back' ? ANIM.shared.backSpeed : gait === 'strafe' ? ANIM.shared.strafeSpeed : 1);
+    if (!slipWarm && damagedLegIndex() >= 0) {
+      const direction = gait === 'back' ? ANIM.shared.backSpeed : gait === 'strafe' ? ANIM.shared.strafeSpeed : 1;
+      speed = limpTravelSpeed() / MECH_SCALE * (ANIM.shared.walkSpeed / 3.3) * direction;
+    }
     rt.walkWeight = 1;
     rt.gaitRun = gait === 'run';
     rt.gaitBack = gait === 'back' || gait === 'strafe';
@@ -270,7 +280,42 @@ const SLIDERS = {
   strafe: [['shared.strafeSpeed', 'Rychlost úkroku', 0.2, 1]],
   turn: [['shared.shuffleLift', 'Zdvih přešlapu', 0.05, 0.6], ['heavy.turnAmp', 'Houpání otáčení', 0, 0.2], ['shared.limpShuffle', 'Kulhavé otáčení', 0.5, 2.5]],
   arc: [['shared.arcHalf', 'Délka oblouku', 0.2, 0.8], ['shared.arcInner', 'Vnitřní krok', 0.3, 1.2], ['shared.arcOuter', 'Vnější krok', 0.6, 1.8], ['heavy.leanWalk', 'Náklon', 0, 0.2]],
-  limpL: [['shared.limpRollDeg', 'Náklon kulhání', 0, 25, '°'], ['shared.limpPhaseA', 'Fáze kroku', 0.15, 0.7], ['shared.limpDrag', 'Rychlost tahu', 0.05, 1], ['shared.limpImpact', 'Dopad', 0, 0.3], ['shared.sparkSize', 'Jiskry', 0.05, 0.8]],
+  limpL: [
+    ['shared.limpTransitionSec', 'Přechod do postoje', 0.1, 2, 's'],
+    ['shared.limpRecoverSec', 'Oprava postoje', 0.1, 2, 's'],
+    ['shared.limpStanceDrop', 'Pokles v kolenou', 0, 0.5],
+    ['shared.limpStanceShift', 'Posun nad poškozenou', 0, 0.5],
+    ['shared.limpStanceRollDeg', 'Náklon k poškozené', 0, 25, '°'],
+    ['shared.limpDamagedKneeLimitDeg', 'Ohyb poškozeného kolene', 20, 120, '°'],
+    ['shared.limpUnloadRollDeg', 'Odlehčení náklon', 0, 15, '°'],
+    ['shared.limpUnloadSec', 'Odlehčení', 0.05, 1, 's'],
+    ['shared.limpHealthyStride', 'Krok zdravé nohy', 0.1, 1.4],
+    ['shared.limpSpeedScale', 'Rychlost při kulhání (základ 1/3)', 0.1, 1],
+    ['shared.limpHealthyLift', 'Zdvih zdravé nohy', 0, 0.6],
+    ['shared.limpHealthyStepSec', 'Doba kroku', 0.1, 1.2, 's'],
+    ['shared.limpTransferSec', 'Přenos váhy', 0.1, 1.2, 's'],
+    ['shared.limpTransferShift', 'Posun nad zdravou', 0, 0.6],
+    ['shared.limpTransferRise', 'Zdvih při přenosu', 0, 0.3],
+    ['shared.limpRollSpeed', 'Rychlost kymácení', 0.15, 1.5],
+    ['shared.limpPelvisRollScale', 'Náklon pánve (svařená s trupem)', 0, 3],
+    ['shared.limpTransferArc', 'Vyhoupnutí nad zdravou nohu', 0, 0.4],
+    ['shared.limpDamagedUnloadKneeDeg', 'Narovnání kolene', 0, 40, '°'],
+    ['shared.limpPelvisMaxStep', 'Max. skok pánve', 0.01, 0.12],
+    ['shared.limpKneeDropMax', 'Max. pokles kolene', 0.1, 0.8],
+    ['shared.limpDragSec', 'Sunutí', 0.1, 1.5, 's'],
+    ['shared.limpSettleSec', 'Dosazení', 0.1, 1.6, 's'],
+    ['shared.limpMassLagSec', 'Setrvačnost trupu', 0.08, 0.8, 's'],
+    ['shared.limpOvershoot', 'Překmit', 0, 0.4],
+    ['shared.limpSettleSink', 'Dosazení stlačení', 0, 0.15],
+    ['shared.limpSettleShake', 'Otřes dosednutí', 0, 0.06],
+    ['shared.limpArmLagSec', 'Zpoždění paží', 0.05, 0.6, 's'],
+    ['shared.limpTransferForwardShare', 'Podíl přesunu vpřed', 0.2, 0.9],
+    ['shared.limpTransferPitchDeg', 'Předklon při přesunu', 0, 12, '°'],
+    ['shared.limpSwingBack', 'Zadržení při kroku', 0, 0.3],
+    ['heavy.limpTempo', 'Tempo TomCat', 0.5, 1.6],
+    ['light.limpTempo', 'Tempo TinyCat', 0.5, 1.8],
+    ['shared.sparkSize', 'Jiskry', 0.05, 0.8],
+  ],
   idle: [['shared.idleFreq', 'Frekvence dechu', 0.2, 4, 'Hz'], ['shared.idleAmp', 'Dech', 0, 0.1], ['shared.idleFade', 'Útlum klidu', 0.2, 3, 's'], ['heavy.armLag', 'Zpoždění paží', 0.02, 0.4, 's']],
   slip: [
     ['shared.slip.distWalk', 'Skluz chůze', 0.2, 2.4], ['shared.slip.distRun', 'Skluz běhu', 0.3, 2.8],
@@ -457,3 +502,12 @@ function frame() {
 frame();
 
 window.__lab = { ANIM, sampleKeys, state: () => ({ clip, time, kind }) };
+
+const limpDamageBtn = document.getElementById('limpDamage');
+const limpRepairBtn = document.getElementById('limpRepair');
+if (limpDamageBtn) limpDamageBtn.onclick = () => {
+  const right = clip === 'limpR';
+  S.legDmg = right ? [0, 85] : [85, 0];
+  limpLabHold = 'damaged';
+};
+if (limpRepairBtn) limpRepairBtn.onclick = () => { S.legDmg = [0, 0]; limpLabHold = 'repaired'; };

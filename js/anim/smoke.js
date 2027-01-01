@@ -63,8 +63,10 @@ function kneeWorld(out = new THREE.Vector3()) {
   const idx = damagedLegIndex();
   if (idx < 0) return null;
   const L = rt.mech.legs[idx];
+  // Emit from the damaged knee joint itself (the hip is hidden under the hull).
+  L.knee.updateWorldMatrix(true, false);
   L.knee.getWorldPosition(out);
-  // Sit on the outer knee surface so the body can occlude the particles.
+  // Sit on the outer knee surface so the particles stay visible.
   const side = new THREE.Vector3(L.side, 0.05, 0).applyQuaternion(rt.mech.root.quaternion);
   out.addScaledVector(side, 0.16 * MECH_SCALE);
   return out;
@@ -123,7 +125,10 @@ export function updateSparks(dt) {
           f.y = groundAt(f.x, f.z);
           spawnSurfaceFx('drag', f, surface, 1);
         }
-      } else spawnSparks(2);
+      } else {
+        spawnSparks(2);
+        if (rt.limpDust) { rt.limpDust = false; spawnSurfaceFx('step', { x: f.x, y: groundAt(f.x, f.z), z: f.z }, surface, 0.6); }
+      }
     }
   }
   if (limp && !S.busy && rt.walkWeight < 0.15) {

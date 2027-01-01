@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { ANIM } from '../data/anim-config.js';
 import { MECH_SCALE, MODES, TURN_BP, mechTempo, mechTime } from '../data/rules.js';
 import { turnSteps } from '../core/state.js';
+import { damagedLegIndex, limpTravelSpeed } from './limp.js';
 import { addHeat } from '../rules/heat.js';
 import { DIR_NAMES, dirAngle, hexDist, hexToWorld, shortAngle } from '../core/hex.js';
 import { rt } from '../core/runtime.js';
@@ -304,7 +305,16 @@ export function updateAnim(dt) {
   const a = rt.anims[0];
   rt.queueAge = (rt.queueAge || 0) + dt;
   if (rt.queueHead !== a) { rt.queueHead = a; rt.queueAge = 0; }
-  if (rt.queueAge > (a.type === 'jump' ? jumpWatchdog() : 8)) {
+  // Slow limping steps can legitimately take longer than the normal watchdog.
+  let watchdog = a.type === 'jump' ? jumpWatchdog() : 8;
+  if (a.type === 'step' && damagedLegIndex() >= 0) {
+    const pa = hexToWorld(a.a.q, a.a.r), pb = hexToWorld(a.b.q, a.b.r);
+    const len = Math.hypot(pb.x - pa.x, pb.z - pa.z);
+    const direction = a.hold ? Math.max(0.01, Math.min(ANIM.shared.backSpeed, ANIM.shared.strafeSpeed)) : 1;
+    const speed = limpTravelSpeed() * (mechTempo() / 0.375) * (ANIM.shared.walkSpeed / 3.3) * direction;
+    if (speed > 0 && Number.isFinite(speed)) watchdog = Math.max(watchdog, len / speed * 2 + 2);
+  }
+  if (rt.queueAge > watchdog) {
     rt.anims.length = 0;
     rt.jumpBrace = 0;
     rt.jumpLegBlend = 0;
@@ -338,6 +348,9 @@ export function updateAnim(dt) {
     const pa = hexToWorld(a.a.q, a.a.r), pb = hexToWorld(a.b.q, a.b.r);
     const len = Math.hypot(pb.x - pa.x, pb.z - pa.z);
     let speed = (a.run ? ANIM.shared.runSpeed : ANIM.shared.walkSpeed) * mechTempo();
+    if (damagedLegIndex() >= 0) {
+      speed = limpTravelSpeed() * (mechTempo() / 0.375) * (ANIM.shared.walkSpeed / 3.3);
+    }
     if (a.hold) {
       const back = ((a.dir - S.facing + 6) % 6) === 3;
       speed *= back ? ANIM.shared.backSpeed : ANIM.shared.strafeSpeed;
