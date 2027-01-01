@@ -70,15 +70,6 @@ export function mixPose(t, dt) {
   if (limpIdx >= 0 && w > 0.05 && !controlled) {
     const u = ((rt.gaitDist / Math.max(0.2, stride)) % 1 + 1) % 1;
     const phase = u < ANIM.shared.limpPhaseA ? 'A' : 'B';
-    if (rt.limpPhase !== phase && phase === 'B') {
-      ctx.limpLand = true;
-      rt.limpImpact = 1;
-      if (bob.shake) rt.camShake = bob.shake * MECH_SCALE * 1.35;
-      ctx.stepFx = (ANIM[m.kind] || {}).stepFx === false ? null : { leg: 1 - limpIdx, event: 'step', scale: 2 * ((ANIM[m.kind] || {}).stepFxScale ?? 1) }; // healthy foot lands harder while limping
-      rt.sparkBurst = 8;
-    }
-    rt.limpPhase = phase;
-    rt.limpDrag = phase === 'B';
     rt.limpCycleU = u;
   } else if (limpIdx < 0) {
     rt.limpPhase = null;
@@ -107,14 +98,7 @@ export function mixPose(t, dt) {
   pose.arms = idle.arms.map(v => v * (1 - w));
 
   if (clipId === 'limp') {
-    pose.pelvis.y += sampled.pelvis.y;
-    pose.pelvisRoll += sampled.pelvisRoll || 0;
-    pose.torso.roll += sampled.torso.roll;
-    pose.torso.pitch += sampled.torso.pitch;
-    if (rt.limpImpact > 0) {
-      rt.limpImpact = Math.max(0, rt.limpImpact - dt * 4.5);
-      pose.pelvis.y -= (ANIM.shared.limpImpact * rt.limpImpact + 0.03 * Math.sin(rt.limpImpact * Math.PI)) * MECH_SCALE;
-    }
+    // Limp body motion is applied by js/anim/limp.js.
   } else if (sampled.pelvis) {
     pose.pelvis.x += (sampled.pelvis.x || 0) * slipFade;
     pose.pelvis.y += (sampled.pelvis.y || 0) * slipFade;

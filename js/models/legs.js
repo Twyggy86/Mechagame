@@ -73,11 +73,13 @@ export function makeLeg(parent, s, cfg, P, mat) {
 }
 
 const _hv = new THREE.Vector3();
+const _qz = new THREE.Quaternion(), _qx = new THREE.Quaternion();
+const _zAxis = new THREE.Vector3(0, 0, 1), _xAxis = new THREE.Vector3(1, 0, 0);
 // Solve the two-bone chain so the ankle reaches a WORLD target, knee bending backward.
 // Uses the hip's actual world transform (bob, sway, tilt).
 // Lateral targets (strafing, shuffle) are reached by rolling the hip sideways (hip.rotation.z);
 // footYaw turns the foot around the vertical axis relative to the leg (radians, leg frame).
-export function poseLegWorld(L, targetWorld, footPitch = 0, footYaw = 0) {
+export function poseLegWorld(L, targetWorld, footPitch = 0, footYaw = 0, precise = false) {
   L.hip.rotation.set(0, 0, 0);
   L.knee.rotation.set(0, 0, 0);
   L.ankle.rotation.set(0, 0, 0);
@@ -104,6 +106,14 @@ export function poseLegWorld(L, targetWorld, footPitch = 0, footYaw = 0) {
   const t2 = Math.atan2(dz - kz, -(dy - ky));
   L.hip.rotation.x = -(t1 - L.a1);
   L.hip.rotation.z = roll;
+  if (precise) {
+    // The solver bends in the leg plane first, then rolls that plane sideways.
+    // Default XYZ Euler order does the reverse, which shifts planted feet.
+    _qz.setFromAxisAngle(_zAxis, roll);
+    _qx.setFromAxisAngle(_xAxis, L.hip.rotation.x);
+    _qz.multiply(_qx);
+    L.hip.rotation.setFromQuaternion(_qz, L.hip.rotation.order);
+  }
   L.knee.rotation.x = -((t2 - t1) - (L.a2 - L.a1));
   // keep the foot level in the hip's frame, plus optional swing pitch
   L.ankle.rotation.x = -(L.hip.rotation.x + L.knee.rotation.x) + footPitch;

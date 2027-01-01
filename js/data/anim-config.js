@@ -19,8 +19,8 @@ const walkKeys = () => ([
 ]);
 
 export const ANIM_DEFAULT = {
-  heavy: { amp: 0.11, runAmp: 0.16, turnAmp: 0.06, backAmp: 0.07, crouch: 0.10, roll: 0.032, armLag: 0.14, shake: 0.045, leanWalk: 0.062, leanRun: 0.12, leanBack: 0.028, leanRate: 4.2, stride: 1.05, stepLift: 0.40, slipTempo: 0.84, slipDrop: 0.34, slipShake: 0.08, slipStagger: 0.42, slipFlail: 0.32, stepFxScale: 1 },
-  light: { amp: 0.07, runAmp: 0.11, turnAmp: 0.04, backAmp: 0.045, crouch: 0.07, roll: 0.024, armLag: 0.08, shake: 0, leanWalk: 0.055, leanRun: 0.11, leanBack: 0.024, leanRate: 8.5, stride: 1.35, stepLift: 0.46, slipTempo: 1.22, slipDrop: 0.22, slipShake: 0.03, slipStagger: 0.28, slipFlail: 0.55, stepFxScale: 0.7 },
+  heavy: { limpTempo: 1, amp: 0.11, runAmp: 0.16, turnAmp: 0.06, backAmp: 0.07, crouch: 0.10, roll: 0.032, armLag: 0.14, shake: 0.045, leanWalk: 0.062, leanRun: 0.12, leanBack: 0.028, leanRate: 4.2, stride: 1.05, stepLift: 0.40, slipTempo: 0.84, slipDrop: 0.34, slipShake: 0.08, slipStagger: 0.42, slipFlail: 0.32, stepFxScale: 1 },
+  light: { limpTempo: 1.18, amp: 0.07, runAmp: 0.11, turnAmp: 0.04, backAmp: 0.045, crouch: 0.07, roll: 0.024, armLag: 0.08, shake: 0, leanWalk: 0.055, leanRun: 0.11, leanBack: 0.024, leanRate: 8.5, stride: 1.35, stepLift: 0.46, slipTempo: 1.22, slipDrop: 0.22, slipShake: 0.03, slipStagger: 0.28, slipFlail: 0.55, stepFxScale: 0.7 },
   shared: {
     walkSpeed: 3.3,
     runSpeed: 5.4,
@@ -68,6 +68,40 @@ export const ANIM_DEFAULT = {
     limpDrag: 0.42,
     limpShuffle: 1.4,
     limpImpact: 0.10,
+    // Limp v2. Times are seconds at the default size and speed slider.
+    limpTransitionSec: 0.55,      // sink into the damaged stance when a leg becomes damaged
+    limpRecoverSec: 0.70,         // stand back up after the leg is repaired
+    limpStanceDrop: 0.18,         // knee sink in the damaged stance, model units
+    limpStanceShift: 0.16,        // lateral shift of pelvis and torso over the damaged foot, model units
+    limpStanceRollDeg: 8,         // roll toward the damaged side in the damaged stance
+    limpDamagedKneeLimitDeg: 55,  // damaged knee bend limit while loaded
+    limpUnloadRollDeg: 5,         // extra lean onto the damaged leg before the healthy step
+    limpUnloadSec: 0.324,         // real seconds at default speed
+    limpSpeedScale: 1 / 3,         // nominal limp travel speed; defaults give about 1/3 of normal walking
+    limpHealthyStride: 1.05,      // healthy step, model units (~79 cm at default scale)
+    limpHealthyLift: 0.22,
+    limpHealthyStepSec: 0.485,
+    limpTransferSec: 0.439,        // move weight over the healthy foot and rise
+    limpTransferShift: 0.22,      // lateral move toward the healthy foot, model units
+    limpTransferRise: 0.12,       // rise during the weight transfer, model units
+    limpRollSpeed: 0.22,           // speed of the welded pelvis+torso sway spring (1 = same as body)
+    limpPelvisRollScale: 1.5,     // welded pelvis+torso lean, multiple of limpStanceRollDeg/unload roll
+    limpTransferArc: 0.12,        // extra lift peak as the body vaults over the healthy foot, model units
+    limpDamagedUnloadKneeDeg: 12, // damaged knee straightens a little as load leaves it
+    limpPelvisMaxStep: 0.09,     // max pelvis offset change per 1/30 s, model units
+    limpKneeDropMax: 0.42,        // extra pelvis drop allowed while fitting the damaged knee
+    limpDragSec: 0.635,            // damaged foot slides along the ground to rejoin
+    limpSettleSec: 0.416,          // sink back onto the damaged leg
+    limpMassLagSec: 0.10,         // torso/pelvis mass lag, seconds
+    limpOvershoot: 0.12,          // small settle overshoot of the lagged body (0 = none)
+    limpSettleSink: 0.045,        // extra compression when weight lands on the damaged leg
+    limpSettleShake: 0.016,       // subtle camera shake on the damaged-leg settle (0 = none)
+    limpArmLagSec: 0.22,          // arms follow the torso with this delay
+    limpTransferForwardShare: 0.55, // fraction of the cycle forward travel done in transfer
+    limpTransferPitchDeg: 4,      // forward torso pitch during the transfer surge
+    limpSwingBack: 0.08,
+    limpKneePullSmoothSec: 0.16,  // ease of the horizontal damaged-knee pull          // extra pelvis hold-back while the healthy leg reaches, model units
+
     shuffleLift: 0.26,
     sparkSize: 0.05,
     sparkCap: 28,
