@@ -51,6 +51,27 @@ export const RISK_LIGHT = 3;       // light mech subtracts this from risk
 export const RISK_DOWNHILL = 10;   // extra run risk when entering a lower hex
 export const RISK_FALL_FRACTION = 1 / 3; // roll below chance/3 = fall, else slip
 
+// Slip & fall v2 outcome probabilities (deterministic seeded RNG per event).
+// Only running and jump landings can displace the mech; all other gaits stay on their hex.
+export const SLIP_RUN_DISPLACE_CHANCE = 0.35;    // run/jump slip: moderate chance to slide 1 hex
+export const SLIP_TURN_CHANCE = 0.45;            // slip: chance of ±60° facing shift (max 60°)
+
+export const FALL_RUN_DISPLACE_CHANCE = 0.65;    // run/jump fall: likely displaced 1 hex along momentum
+export const FALL_WALK_ROTATE_CHANCE = 0.45;     // walk fall: chance to rotate (±60° or ±120°)
+export const FALL_RUN_ROTATE_CHANCE = 0.80;      // run/jump fall: chance to rotate up to 180°
+export const SLIP_SLOPE_DISPLACE_BONUS = 0.20;   // downhill slope bonus to displacement chance
+export const SLIP_WATER_DISPLACE_BONUS = 0.15;   // shallow water bonus to displacement chance
+
+// Minimal armor & fall/impact damage model (front & rear armor per mech kind).
+export const MECH_ARMOR = {
+  heavy: { front: 60, rear: 30 },
+  light: { front: 35, rear: 18 },
+};
+export const FALL_BASE_DAMAGE = { heavy: 6, light: 4 };      // base fall damage by mech weight
+export const FALL_RUN_BONUS_DAMAGE = 2;                       // extra fall damage when running/jumping
+export const FALL_DROP_DAMAGE_PER_LEVEL = 4;                  // extra damage per elevation level dropped
+export const SLIP_IMPACT_DAMAGE = { heavy: 5, light: 3 };     // impact damage when displacement hits obstacle
+
 export const RUN_RISK = { forest: 5, rubble: 10, water: 15 };
 export const JUMP_RISK = { forest: 5, rubble: 10, water: 15 };
 

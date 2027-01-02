@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import { ANIM } from '../../data/anim-config.js';
 import { MECH_SCALE, mechTempo } from '../../data/rules.js';
-import { dirAngle } from '../../core/hex.js';
+import { R, dirAngle } from '../../core/hex.js';
 import { rt } from '../../core/runtime.js';
-import { S, limping } from '../../core/state.js';
-import { feelOf, gaitScale, slideAxes } from './poses.js';
-import { slideFactor, terrainAt } from './terrain.js';
+import { S, damagedLeg, limping } from '../../core/state.js';
+import { groundAt } from '../../core/world.js';
+import { unshiftedRoot } from './fall.js';
+import { feelOf, gaitProfile, gaitScale, slideAxes } from './poses.js';
+import { frictionOf, jerkOf, slideFactor, terrainAt } from './terrain.js';
 
 function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 
@@ -39,7 +41,6 @@ export function momentumVector(gait, a) {
     v.y = 0;
     if (gait === 'arc' && rt.arcSide) {
       const { side } = slideAxes(v);
-      // Outward is away from the curve centre. A right-hand arc (arcSide > 0) banks left, so outward is +side.
       v.addScaledVector(side, (ANIM.shared.slip.arcOut || 0.38) * rt.arcSide);
     }
     if (v.lengthSq() > 1e-8) return v.normalize();
@@ -90,6 +91,10 @@ function leadingJumpFoot() {
 
 export function slippingFoot(gait, a) {
   if (a?.slipFoot === 0 || a?.slipFoot === 1) return a.slipFoot;
+  if (gait === 'limp') {
+    const dmg = damagedLeg();
+    if (dmg === 0 || dmg === 1) return dmg;
+  }
   if (gait === 'jump') return leadingJumpFoot();
   if (gait === 'stand' || gait === 'turn') {
     if (rt.lastMovedFoot === 0 || rt.lastMovedFoot === 1) return rt.lastMovedFoot;
@@ -99,6 +104,7 @@ export function slippingFoot(gait, a) {
 }
 
 function captureFeet() {
+  rt.mech.root.updateMatrixWorld(true);
   rt.footCtl = [0, 1].map(i => {
     const p = new THREE.Vector3();
     if (rt.footCtl[i]?.pos) p.copy(rt.footCtl[i].pos);
@@ -114,42 +120,104 @@ export function buildSlipContext(a = {}) {
   const slipFoot = slippingFoot(gait, a);
   const terrain = a.terrain || terrainAt(rt.mech.root.position.x, rt.mech.root.position.z);
   const feel = feelOf(rt.mech.kind);
+  const profile = gaitProfile(gait);
   const scale = gaitScale(gait);
   const slip = ANIM.shared.slip;
+  const friction = frictionOf(terrain);
+  const jerk = jerkOf(terrain);
+
   const speedRef = Math.max(0.2, ANIM.shared.walkSpeed * mechTempo());
   const speedK = clamp(speed / speedRef, slip.speedMin, slip.speedMax);
-  const dist = clamp(scale.dist * speedK * slideFactor(terrain) * feel.tempo * MECH_SCALE, slip.distMin * MECH_SCALE, slip.distMax * MECH_SCALE);
-  const dur = (scale.dur / feel.tempo) * (0.85 + 0.15 * speedK);
+  const dist = clamp(
+    scale.dist * speedK * slideFactor(terrain) * feel.tempo * MECH_SCALE,
+    slip.distMin * MECH_SCALE,
+    slip.distMax * MECH_SCALE,
+  );
+
+  // Rhythm: loss ~0.2 s, balance struggle 0.4–0.8 s, impact ~0.3 s.
+  const tempoScale = clamp(1 / Math.max(0.55, feel.tempo), 0.78, 1.28);
+  const lossT = clamp((slip.lossSec ?? 0.20) * tempoScale, 0.15, 0.30);
+  const minS = slip.struggleMinSec ?? 0.42;
+  const maxS = slip.struggleMaxSec ?? 0.78;
+  const baseStruggle = profile.catchSteps >= 2 ? (minS + (maxS - minS) * 0.72) : (minS + (maxS - minS) * 0.28);
+  const struggleT = clamp(baseStruggle * tempoScale * (0.9 + 0.12 * speedK), minS * 0.85, maxS * 1.15);
+  const recoverT = clamp(0.32 * tempoScale, 0.24, 0.46);
+  const impactT = clamp((slip.impactSec ?? 0.30) * tempoScale, 0.24, 0.42);
+
   captureFeet();
   rt.stanceLock = [null, null];
+
+  const fromRoot = unshiftedRoot();
+  const fromVel = rt.rootVel ? rt.rootVel.clone().setY(0) : dir.clone().multiplyScalar(speed);
   const yaw0 = rt.mech.root.rotation.y;
   const yaw1 = a.to != null ? a.to : dirAngle(S.facing);
   const outcome = a.outcome || (a.type === 'fall' ? 'fall' : 'slip');
+  const rolled = a.rolled || null;
+  const blocked = !!rolled?.blocked;
+  const displaced = !!rolled?.displaced;
+
+  let targetRoot;
+  if (a.targetPos) {
+    targetRoot = new THREE.Vector3(a.targetPos.x, groundAt(a.targetPos.x, a.targetPos.z), a.targetPos.z);
+  } else if (displaced) {
+    const tx = fromRoot.x + dir.x * R * 1.5;
+    const tz = fromRoot.z + dir.z * R * 1.5;
+    targetRoot = new THREE.Vector3(tx, groundAt(tx, tz), tz);
+  } else {
+    targetRoot = fromRoot.clone();
+  }
+
+  const landingSide = rolled?.landingSide || S.landingSide || 'side';
+  const fallSide = rolled?.fallSide ?? S.fallSide ?? 1;
+  S.landingSide = landingSide;
+  S.fallSide = fallSide;
+
+  const arm0 = rt.mech.arms?.[-1]?.rotation?.x ?? 0;
+  const arm1 = rt.mech.arms?.[1]?.rotation?.x ?? 0;
+  rt.slipArmLag = [arm0 * 0.4, arm1 * 0.4];
+
   return {
     gait,
+    profile,
     slipFoot,
     braceFoot: 1 - slipFoot,
-    vel: dir.clone().multiplyScalar(speed),
+    vel: fromVel.clone(),
+    fromVel,
     speed,
     dir,
     dist,
-    dur,
     terrain,
+    friction,
+    jerk,
     feel,
     outcome,
+    rolled,
+    blocked,
+    displaced,
+    landingSide,
+    fallSide,
+    fromRoot,
+    targetRoot,
+    curY: fromRoot.y,
     yaw0,
     yaw1,
     fromFeet: rt.footCtl.map(f => f.pos.clone()),
     fromBob: rt.mech.pelvis.position.y - rt.mech.pelvisY,
     fromPitch: rt.mech.torso.rotation.x,
     fromRoll: rt.mech.torso.rotation.z,
+    fromTwist: rt.twistVis || 0,
     t: 0,
-    lossT: dur * slip.lossShare,
-    catchT: dur * slip.catchShare,
-    recoverT: dur * slip.recoverShare,
-    fallT: ANIM.shared.fallDur / feel.tempo,
-    stagger: speed >= slip.staggerSpeed,
+    lossT,
+    struggleT,
+    recoverT,
+    impactT,
+    totalT: outcome === 'fall' ? (lossT + struggleT + impactT) : (lossT + struggleT + recoverT),
+    lossEnd: null,
+    struggleEnd: null,
+    catchPlan: null,
     fxOnce: false,
+    stepFxOnce: [false, false],
+    obstacleHitOnce: false,
     impactOnce: false,
     planned: true,
   };

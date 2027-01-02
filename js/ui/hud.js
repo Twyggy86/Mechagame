@@ -1,4 +1,4 @@
-import { ACC_NONE, ACC_RUN_JUMP, ACC_WALK, COOL_MANUAL, COOL_MANUAL_WATER, DEFENSE_HEXES_PER_BONUS, HEAT_MAX, HEAT_WARN, LIMP_DEFENSE_DIV, LIMP_THRESHOLD, MANUAL_VULN, MODES, RESTART_ACC, RESTART_BP, TERRAIN } from '../data/rules.js';
+import { ACC_NONE, ACC_RUN_JUMP, ACC_WALK, COOL_MANUAL, COOL_MANUAL_WATER, DEFENSE_HEXES_PER_BONUS, HEAT_MAX, HEAT_WARN, LIMP_DEFENSE_DIV, LIMP_THRESHOLD, MANUAL_VULN, MECH_ARMOR, MODES, RESTART_ACC, RESTART_BP, TERRAIN } from '../data/rules.js';
 import { canManualShutdown } from '../rules/heat.js';
 import { routeTotalCost } from '../rules/movement.js';
 import { DIR_NAMES, key } from '../core/hex.js';
@@ -36,6 +36,8 @@ export function updateHud(route) {
   let def = Math.floor(moved / DEFENSE_HEXES_PER_BONUS);
   if (S.legDmg.some(d => d >= LIMP_THRESHOLD && d < 100)) def = Math.floor(def / LIMP_DEFENSE_DIV);
   $('def').textContent = '+' + def + ' (' + moved + ' hexů)';
+  const amax = MECH_ARMOR[S.kind] || MECH_ARMOR.heavy;
+  if ($('armor') && S.armor) $('armor').textContent = 'P ' + S.armor.front + '/' + amax.front + ' · Z ' + S.armor.rear + '/' + amax.rear;
   $('dmg').textContent = String(S.damage);
   $('twistv').textContent = (S.twist > 0 ? '+' : '') + Math.round(S.twist * 180 / Math.PI) + '°';
 

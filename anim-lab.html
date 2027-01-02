@@ -27,6 +27,7 @@
   </div>
   <div class="row"><select id="clip"></select></div>
     <div class="row"><button type="button" id="limpDamage">Poškodit nohu</button><button type="button" id="limpRepair">Opravit nohu</button></div>
+    <div class="row"><button type="button" id="trigSlip">Spustit uklouznutí</button><button type="button" id="trigFall">Spustit pád</button></div>
   <div id="slipCtl" hidden>
     <div class="row"><label>Vstup <select id="slipEntry">
       <option value="walk">chůze</option>
@@ -34,6 +35,7 @@
       <option value="back">couvání</option>
       <option value="strafe">úkrok</option>
       <option value="arc">zatáčka</option>
+      <option value="turn">otočení na místě</option>
       <option value="jump">doskok</option>
       <option value="limp">kulhání</option>
       <option value="stand">stoj</option>
@@ -48,12 +50,25 @@
       <button type="button" data-slip-out="slip" class="on">uklouznutí</button>
       <button type="button" data-slip-out="fall">pád</button>
     </div>
+    <div class="row"><label>Dopad <select id="slipSide">
+      <option value="auto">auto</option>
+      <option value="front">vpřed (břicho)</option>
+      <option value="back">vzad (záda)</option>
+      <option value="side">na bok</option>
+    </select></label></div>
+    <div class="row">
+      <label><input id="slipDisplace" type="checkbox" disabled> Vynutit posun o hex</label>
+      <label><input id="slipBlocked" type="checkbox" disabled> Blokovaný cíl (náraz)</label>
+    </div>
+    <div class="row" style="font-size:11px;color:#b8c7d9">Posun na jiný hex a náraz do překážky jen při běhu nebo doskoku.
+    </div>
     <div class="row"><label>Terén <select id="slipTerrain">
       <option value="plain">rovina</option>
       <option value="water">mělká voda</option>
       <option value="rubble">trosky</option>
       <option value="forest">les</option>
     </select></label></div>
+    <div id="slipSummary" class="row" style="font-size:11px;color:#b8c7d9"></div>
   </div>
   <div class="row">
     <button id="transMode">Přechody</button>

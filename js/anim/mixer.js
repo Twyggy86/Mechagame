@@ -11,6 +11,7 @@ import { blendTime, matchEntry, resolveClip } from './transition.js';
 
 // Chooses the active clip, samples it, and layers idle, bob, arms and effects.
 export function mixPose(t, dt) {
+  rt.footfallJustFired = false;
   const m = rt.mech;
   const spec = MECH[m.kind];
   const bob = ANIM[m.kind];
@@ -55,6 +56,7 @@ export function mixPose(t, dt) {
     rt.lastContact = contact;
     rt.landLeg = contact % 2;
     ctx.footfall = true;
+    rt.footfallJustFired = true;
     rt.lastMovedFoot = rt.landLeg;
     if (bob.shake) rt.camShake = bob.shake * MECH_SCALE;
     // Footstep surface effects are on for every mech by default; a mech kind can opt out
@@ -69,7 +71,12 @@ export function mixPose(t, dt) {
   }
   if (limpIdx >= 0 && w > 0.05 && !controlled) {
     const u = ((rt.gaitDist / Math.max(0.2, stride)) % 1 + 1) % 1;
-    const phase = u < ANIM.shared.limpPhaseA ? 'A' : 'B';
+    const prevU = rt.limpCycleU ?? 0;
+    if (prevU < ANIM.shared.limpPhaseA && u >= ANIM.shared.limpPhaseA) {
+      rt.landLeg = limpIdx;
+      rt.footfallJustFired = true;
+      ctx.limpLand = true;
+    }
     rt.limpCycleU = u;
   } else if (limpIdx < 0) {
     rt.limpPhase = null;

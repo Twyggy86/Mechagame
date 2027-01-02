@@ -2,11 +2,14 @@ import {
   HEAT_MAX, HEAT_WARN, JUMP_RISK, LIMP_RISK, LIMP_THRESHOLD, MODES, RISK_DOWNHILL, RISK_FALL_FRACTION, RISK_LIGHT, RISK_OVERHEAT, RUN_RISK, STAND_HEAT, TERRAIN,
 } from '../data/rules.js';
 import { ANIM } from '../data/anim-config.js';
-import { DIR_NAMES, dirAngle, key } from '../core/hex.js';
+import { DIR_NAMES, dirAngle, hexToWorld, key } from '../core/hex.js';
 import { rt } from '../core/runtime.js';
-import { S, budget, remaining, standCost } from '../core/state.js';
+import { S, applyArmorDamage, budget, damagedLeg, remaining, standCost } from '../core/state.js';
 import { testKind } from '../core/world.js';
 import { addHeat, triggerShutdown } from './heat.js';
+import { rollSlipOutcome } from './slip-outcome.js';
+
+export { rollSlipOutcome };
 
 export function setRoll(v) { rt.forcedRoll = v; }
 
@@ -44,6 +47,38 @@ export function computeRouteRisk(route) {
   }
 }
 
+function detectEntryGait(mode, en) {
+  if (mode === 'jump' || en?.jump) return 'jump';
+  if (mode === 'run') return 'run';
+  if (damagedLeg() >= 0) return 'limp';
+  if (en?.style === 'rev') return 'back';
+  if (en?.style === 'hold' || S.holdFacing) return rt.gaitStrafe ? 'strafe' : 'back';
+  if (rt.arcActive) return 'arc';
+  return 'walk';
+}
+
+function formatDamageLog(res) {
+  const d = res.damage;
+  if (!d || d.total <= 0) return '';
+  const parts = [];
+  if (d.base > 0) parts.push('pád ' + d.base);
+  if (d.fallDrop > 0) parts.push('pád o ' + res.dropLevels + ' úr. +' + d.fallDrop);
+  if (d.impact > 0) parts.push('náraz do překážky +' + d.impact);
+  const armorParts = [];
+  if (d.front > 0) armorParts.push('přední −' + d.front);
+  if (d.rear > 0) armorParts.push('zadní −' + d.rear);
+  return ' Poškození ' + d.total + ' (' + parts.join(', ') + '; pancíř ' + armorParts.join(', ') + ').';
+}
+
+const SIDE_CZ = { front: 'na břicho (přední pancíř)', back: 'na záda (zadní pancíř)', side: 'na bok' };
+const BLOCK_CZ = {
+  high: 'vysoký hex',
+  impassable: 'neprůchodnou překážku',
+  occupied: 'obsazený hex',
+  edge: 'okraj mapy',
+  obstacle: 'překážku',
+};
+
 // called when the mech has entered a hex
 export function onArrive(a) {
   const en = a.en, mode = a.mode;
@@ -54,10 +89,7 @@ export function onArrive(a) {
   S.hexesMoved += en.hexes;
   S.movedKind = mode;
   rt.moveCtx.cost += en.cost; rt.moveCtx.hexes += en.hexes;
-  if (mode === 'run' || !en.jump && mode === 'walk' && !S.holdFacing) { /* facing set by animation */ }
-  if (en.jump || mode === 'run' || !S.holdFacing) {
-    // legs face the movement direction
-  }
+
   let outcome = null;
   const tk = testKind(en.to);
   const chance = riskChance(en.from, en.to, mode, heatBefore);
@@ -69,29 +101,102 @@ export function onArrive(a) {
     else if (roll < chance) outcome = 'slip';
   }
   if (outcome) {
-    // drop the rest of the route
+    // Cancel remaining route and any pending end-facing turn.
     rt.anims.splice(0);
+    rt.pendingEndFacing = null;
     S.spent = budget();
     rt.moveCtx.stopped = outcome;
+
+    const gait = detectEntryGait(mode, en);
+    const dmgLeg = damagedLeg();
+    const slipFoot = (rt.landLeg === 0 || rt.landLeg === 1) ? rt.landLeg : 0;
+    const speed = rt.rootVel && rt.rootVel.lengthSq() > 0.01 ? rt.rootVel.length() : 0;
+    const momDir = (rt.rootVel && rt.rootVel.lengthSq() > 0.04)
+      ? { x: rt.rootVel.x, z: rt.rootVel.z }
+      : null;
+
+    const res = rollSlipOutcome({
+      outcome,
+      fromHex: en.from,
+      toHex: en.to,
+      facing: S.facing,
+      mode,
+      gait,
+      speed,
+      momentumDir: momDir,
+      slipFoot,
+      dmgLeg,
+      kind: S.kind,
+      turn: S.turn,
+      terrain: en.to.t,
+      ...(rt.forcedSlipOpts || null),
+    });
+
+    S.lastSlipOutcome = res;
+    if (res.finalHex) S.pos = { q: res.finalHex.q, r: res.finalHex.r };
+    S.facing = res.finalFacing;
+    S.fallSide = res.fallSide;
+    S.landingSide = res.landingSide;
+    if (res.damage.total > 0) applyArmorDamage(res.damage.front, res.damage.rear);
+
+    const targetPos = res.finalHex ? hexToWorld(res.finalHex.q, res.finalHex.r) : null;
     const where = TERRAIN[en.to.t].name.toLowerCase();
+    const dispText = res.displaced
+      ? ' Sklouzl na hex (' + res.finalHex.q + ', ' + res.finalHex.r + ')' + (res.dropLevels > 0 ? ' (o ' + res.dropLevels + ' úr. níž)' : '') + '.'
+      : res.blocked
+      ? ' Zastavil se u okraje hexu o ' + (BLOCK_CZ[res.blockedReason] || 'překážku') + '.'
+      : '';
+    const faceText = res.facingDelta === 0
+      ? ' Natočení zůstalo ' + DIR_NAMES[res.finalFacing] + '.'
+      : ' Nové natočení: ' + DIR_NAMES[res.finalFacing] + '.';
+    const dmgText = formatDamageLog(res);
+
     if (outcome === 'slip') {
-      const shift = Math.random() < 0.5 ? -1 : 1;
-      const nf = (S.facing + shift + 6) % 6;
-      S.facing = nf;
-      rt.anims.push({ type: 'slip', t: 0, dur: 2.3, to: dirAngle(nf), dir: nf, shift, fromRun: mode === 'run', fromJump: mode === 'jump', outcome: 'slip', gait: mode === 'jump' ? 'jump' : mode === 'run' ? 'run' : (S.holdFacing ? (rt.gaitStrafe ? 'strafe' : 'back') : (rt.arcActive ? 'arc' : (S.legDmg.some(d => d >= 80 && d < 100) ? 'limp' : 'walk'))) });
+      rt.anims.push({
+        type: 'slip',
+        t: 0,
+        dur: 2.3,
+        to: dirAngle(res.finalFacing),
+        dir: res.finalFacing,
+        shift: res.facingDelta,
+        fromRun: mode === 'run',
+        fromJump: mode === 'jump',
+        outcome: 'slip',
+        gait,
+        slipFoot,
+        terrain: en.to.t,
+        slideDir: res.momentumDir,
+        targetPos,
+        rolled: res,
+      });
       S.log = (tk ? 'Testovací pole: mech uklouzl' : 'Mech uklouzl (' + where + ', riziko ' + Math.round(chance) + ' %, hod ' + Math.round(roll) + ')') +
-        '. Pohyb končí na tomto hexu, zbylé BP propadly, natočení se posunulo o jednu stranu na ' + DIR_NAMES[nf] + '.';
+        '.' + dispText + faceText + dmgText + ' Pohyb končí, zbylé BP propadly.';
     } else {
-      const nf = Math.floor(Math.random() * 6);
-      S.facing = nf;
-      S.fallen = true; S.fallMode = mode; S.needStand = true;
-      S.fallSide = Math.random() < 0.5 ? -1 : 1;
+      S.fallen = true;
+      S.fallMode = mode;
+      S.needStand = true;
       S.damage++;
-      rt.anims.push({ type: 'slip', t: 0, dur: 2.3, to: dirAngle(nf), dir: nf, fromRun: mode === 'run', fromJump: mode === 'jump', outcome: 'fall', gait: mode === 'jump' ? 'jump' : mode === 'run' ? 'run' : (S.holdFacing ? (rt.gaitStrafe ? 'strafe' : 'back') : (rt.arcActive ? 'arc' : (S.legDmg.some(d => d >= 80 && d < 100) ? 'limp' : 'walk'))) });
+      rt.anims.push({
+        type: 'slip',
+        t: 0,
+        dur: 2.3,
+        to: dirAngle(res.finalFacing),
+        dir: res.finalFacing,
+        fromRun: mode === 'run',
+        fromJump: mode === 'jump',
+        outcome: 'fall',
+        gait,
+        slipFoot,
+        terrain: en.to.t,
+        slideDir: res.momentumDir,
+        targetPos,
+        rolled: res,
+      });
       S.log = (tk ? 'Testovací pole: mech spadl' : 'Mech spadl (' + where + ', riziko ' + Math.round(chance) + ' %, hod ' + Math.round(roll) + ')') +
-        '. Pád: poškození trupu a nohou (pádů celkem: ' + S.damage + '). Natočení je náhodné (' + DIR_NAMES[nf] + '). Tento tah se už nemůže hýbat; příští tah musí nejdřív vstát.';
+        ' ' + (SIDE_CZ[res.landingSide] || 'na bok') + '.' + dispText + faceText + dmgText +
+        ' Tento tah se už nemůže hýbat; příští tah musí nejdřív vstát.';
     }
-    rt.anims.push({ type: 'settle', t: 0, dur: 0.2 });
+    rt.anims.push({ type: 'settle', t: 0, dur: ANIM.shared.slip?.settleSec ?? 0.22 });
   }
   if (S.heat >= 100 && !S.shutdown) {
     triggerShutdown();

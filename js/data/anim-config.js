@@ -55,7 +55,16 @@ export const ANIM_DEFAULT = {
       staggerSpeed: 2.4,
       arcOut: 0.38,
       fxCap: 24,
-      terrain: { plain: 1, water: 1.38, rubble: 0.78, forest: 0.9 },
+      lossSec: 0.20,
+      struggleMinSec: 0.42,
+      struggleMaxSec: 0.78,
+      impactSec: 0.30,
+      settleSec: 0.22,
+      fallStruggleTimeScale: 4 / 3, // fall only: initial loss and balance/catch steps
+      fallTimeScale: 2,              // fall only: going down through impact
+      terrain: { plain: 1, water: 1.45, rubble: 0.72, forest: 0.9 },
+      friction: { plain: 1.0, water: 0.45, rubble: 1.75, forest: 1.15 },
+      jerk: { plain: 0.05, water: 0.0, rubble: 0.25, forest: 0.08 },
     },
     idleFade: 1.0,
     idleFreq: 1.6,

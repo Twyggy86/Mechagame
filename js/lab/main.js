@@ -10,7 +10,8 @@ import { releaseFeet } from '../anim/feet.js';
 import { damagedLegIndex, limpDurations, limpTravelSpeed } from '../anim/limp.js';
 import { updateDust, updateSmoke, updateSparks } from '../anim/smoke.js';
 import { updateSlipFx, clearSlipFx } from '../anim/slip/terrain.js';
-import { dirAngle } from '../core/hex.js';
+import { DIR_NAMES, dirAngle } from '../core/hex.js';
+import { rollSlipOutcome } from '../rules/slip-outcome.js';
 import { CLIPS as CLIP_MODS } from '../anim/clips/registry.js';
 import { requestTransition } from '../anim/transition.js';
 
@@ -50,7 +51,7 @@ let clip = 'walk', playing = true, loop = true, rate = 1, time = 0, treadmill = 
 let kind = 'heavy';
 const history = [];
 const samples = [];
-const slipUi = { entry: 'walk', foot: 0, speed: 3.3, dir: -1, outcome: 'slip', terrain: 'plain' };
+const slipUi = { entry: 'walk', foot: 0, speed: 3.3, dir: -1, outcome: 'slip', terrain: 'plain', forceDisplace: false, forceBlocked: false, landingSide: 'auto' };
 const TERRAIN_COLOR = { plain: 0x3d4a38, water: 0x2f5560, rubble: 0x4a453c, forest: 0x2f4a30 };
 
 function loadSaved() {
@@ -75,6 +76,8 @@ function spawn(next) {
 
 let limpLabHold = null;
 function resetClip(fromLoop) {
+  const canDisplace = slipUi.entry === 'run' || slipUi.entry === 'jump';
+  for (const id of ['slipDisplace', 'slipBlocked']) document.getElementById(id).disabled = !canDisplace;
   time = 0;
   rt.anims.length = 0;
   rt.gaitDist = 0;
@@ -121,6 +124,8 @@ function resetClip(fromLoop) {
   if (clip === 'limpTurnR') queueTurn(Math.PI / 3, 5, false);
   if (clip === 'slip') {
     ground.material.color.setHex(TERRAIN_COLOR[slipUi.terrain] || TERRAIN_COLOR.plain);
+    if (slipUi.entry === 'turn') queueTurn(dirAngle(1), 1, false);
+    if (slipUi.entry === 'limp') S.legDmg = slipUi.foot === 0 ? [85, 0] : [0, 85];
   } else {
     ground.material.color.setHex(TERRAIN_COLOR.plain);
     rt.slipTerrain = null;
@@ -135,10 +140,40 @@ function resetClip(fromLoop) {
 
 function slipOverrides() {
   const yaw = slipUi.dir < 0 ? null : slipUi.dir * Math.PI / 180;
+  const momDir = yaw != null ? { x: Math.sin(yaw), z: Math.cos(yaw) } : null;
+  const dmgLeg = slipUi.entry === 'limp' ? slipUi.foot : -1;
+  const rolled = rollSlipOutcome({
+    outcome: slipUi.outcome,
+    fromHex: null,
+    toHex: null,
+    facing: S.facing,
+    mode: slipUi.entry === 'run' ? 'run' : slipUi.entry === 'jump' ? 'jump' : 'walk',
+    gait: slipUi.entry,
+    speed: slipUi.speed,
+    momentumDir: momDir,
+    slipFoot: slipUi.foot,
+    dmgLeg,
+    kind,
+    turn: 1,
+    terrain: slipUi.terrain,
+    forceDisplace: (slipUi.entry === 'run' || slipUi.entry === 'jump') && slipUi.forceDisplace,
+    forceBlocked: (slipUi.entry === 'run' || slipUi.entry === 'jump') && slipUi.forceBlocked,
+    forceLandingSide: slipUi.landingSide === 'auto' ? null : slipUi.landingSide,
+  });
+  S.facing = rolled.finalFacing;
+  S.landingSide = rolled.landingSide;
+  S.fallSide = rolled.fallSide;
+  const sum = document.getElementById('slipSummary');
+  if (sum) {
+    sum.textContent = (rolled.outcome === 'fall' ? 'Pád (' + rolled.landingSide + ')' : 'Uklouznutí')
+      + ' · čelem ' + DIR_NAMES[rolled.finalFacing]
+      + (rolled.displaced ? ' · posun +1 hex' : rolled.blocked ? ' · náraz do překážky' : ' · vlastní hex')
+      + (rolled.damage.total > 0 ? ' · škoda ' + rolled.damage.total + ' (P−' + rolled.damage.front + ' Z−' + rolled.damage.rear + ')' : '');
+  }
   return {
     type: 'slip', t: 0, outcome: slipUi.outcome, gait: slipUi.entry, slipFoot: slipUi.foot,
     speed: slipUi.speed, terrain: slipUi.terrain, fromJump: slipUi.entry === 'jump',
-    slideYaw: yaw, to: 0,
+    slideYaw: yaw, to: dirAngle(rolled.finalFacing), dir: rolled.finalFacing, rolled,
   };
 }
 
@@ -159,8 +194,8 @@ function clipDuration() {
   if (clip === 'limpArcL' || clip === 'limpArcR' || clip === 'limpStrafeL' || clip === 'limpStrafeR') {
     return limpDurations().total * 3;
   }
-  if (clip === 'slip') return 4.2;
-  if (clip === 'fall') return 4.4;
+  if (clip === 'slip') return slipUi.outcome === 'fall' ? 6.4 : 4.2;
+  if (clip === 'fall') return 7.5;
   if (clip === 'shut') return 4.2;
   return 2.4;
 }
@@ -172,7 +207,7 @@ function drive(dt) {
     if (loop) resetClip(true);
     else { time = dur; playing = false; }
   }
-  const slipWarm = clip === 'slip' && time < 0.7 && slipUi.entry !== 'stand';
+  const slipWarm = clip === 'slip' && time < 0.7 && slipUi.entry !== 'stand' && slipUi.entry !== 'turn';
   const limpStrafe = clip === 'limpStrafeL' || clip === 'limpStrafeR';
   const limpArc = clip === 'limpArcL' || clip === 'limpArcR';
   const moving = clip === 'walk' || clip === 'run' || clip === 'back' || clip === 'strafe' || clip === 'arc' || clip === 'limpL' || clip === 'limpR' || limpStrafe || limpArc || slipWarm;
@@ -508,6 +543,28 @@ function bind() {
     resetClip();
   });
   document.getElementById('slipTerrain').onchange = (e) => { slipUi.terrain = e.target.value; resetClip(); };
+  document.getElementById('slipSide').onchange = (e) => { slipUi.landingSide = e.target.value; resetClip(); };
+  document.getElementById('slipDisplace').onchange = (e) => { slipUi.forceDisplace = e.target.checked; resetClip(); };
+  document.getElementById('slipBlocked').onchange = (e) => { slipUi.forceBlocked = e.target.checked; resetClip(); };
+  function triggerFromCurrent(outKind) {
+    const map = { walk: 'walk', run: 'run', back: 'back', strafe: 'strafe', arc: 'arc', turn: 'turn', limpL: 'limp', limpR: 'limp', limpTurnL: 'turn', limpTurnR: 'turn', limpStrafeL: 'strafe', limpStrafeR: 'strafe', limpArcL: 'arc', limpArcR: 'arc', idle: 'stand' };
+    if (clip !== 'slip' && map[clip]) {
+      slipUi.entry = map[clip];
+      if (clip.endsWith('L')) slipUi.foot = 0;
+      else if (clip.endsWith('R')) slipUi.foot = 1;
+      document.getElementById('slipEntry').value = slipUi.entry;
+      document.querySelectorAll('[data-slip-foot]').forEach(x => x.classList.toggle('on', Number(x.dataset.slipFoot) === slipUi.foot));
+    }
+    slipUi.outcome = outKind;
+    document.querySelectorAll('[data-slip-out]').forEach(x => x.classList.toggle('on', x.dataset.slipOut === outKind));
+    clip = 'slip';
+    document.getElementById('clip').value = 'slip';
+    document.getElementById('slipCtl').hidden = false;
+    resetClip();
+    renderSliders();
+  }
+  document.getElementById('trigSlip').onclick = () => triggerFromCurrent('slip');
+  document.getElementById('trigFall').onclick = () => triggerFromCurrent('fall');
   document.getElementById('toggle').onclick = () => document.getElementById('panel').classList.toggle('collapsed');
   let drag = null;
   canvas.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); });

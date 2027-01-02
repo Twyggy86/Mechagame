@@ -572,16 +572,26 @@ export function updateAnim(dt) {
     }
   } else if (a.type === 'slip') {
     if (!a.armed) {
-      const gaitLive = rt.anims.some(an => an.type === 'step');
-      requestTransition('slip', gaitLive && !a.fromJump ? 'footfall' : 'now');
+      // Trigger at the landing footfall (never mid-swing/mid-air).
+      a.waitFootfall = !a.fromJump && a.gait !== 'stand' && a.gait !== 'turn' && rt.walkWeight > 0.15 && !rt.footfallJustFired;
+      requestTransition('slip', a.waitFootfall ? 'footfall' : 'now');
       a.armed = true;
       a.wait = 0;
     }
     a.wait = (a.wait || 0) + dt;
-    // Wait for the landing footfall, or start at once if the gait already ended (PR #20 watchdog).
-    if (rt.clipId === 'slip' || !rt.clipId || a.wait > 0.5) {
-      if (a.wait > 0.5) rt.clipId = 'slip';
-      if (!a.started) { startSlip(a); a.started = true; }
+    if (a.waitFootfall && !a.started) {
+      // Let the swinging leg finish its downward swing to plant on the risky hex.
+      const spd = Math.max(0.5, rt.rootVel.length() || ANIM.shared.walkSpeed * mechTempo());
+      rt.gaitDist += spd * dt;
+    }
+    const ready = !a.waitFootfall || rt.footfallJustFired || rt.clipId === 'slip' || !rt.clipId || a.wait >= 0.35;
+    if (ready) {
+      if (a.wait >= 0.35) rt.clipId = 'slip';
+      if (!a.started) {
+        if (rt.footfallJustFired && (rt.landLeg === 0 || rt.landLeg === 1)) a.slipFoot = rt.landLeg;
+        startSlip(a);
+        a.started = true;
+      }
       if (updateSlip(dt)) {
         rt.anims.shift();
         const gaitLeft = rt.anims.some(an => an.type === 'step');
