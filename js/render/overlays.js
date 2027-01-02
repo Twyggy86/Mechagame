@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { R, dirVec, hexDist, hexToWorld, key } from '../core/hex.js';
+import { DIRS, R, dirVec, hexDist, hexToWorld, key } from '../core/hex.js';
 import { rt } from '../core/runtime.js';
 import { S, canAct, facingLocked } from '../core/state.js';
 import { H, hexes, testKind, topY } from '../core/world.js';
-import { computeReach, facingTurnCost, planRouteCut, plannedFinalFacing, routeTotalCost } from '../rules/movement.js';
+import { computeReach, facingTurnCost, planRouteCut, plannedFinalFacing, routeFacingOptions, routeTotalCost } from '../rules/movement.js';
 import { REACH_DIM, REACH_FILL, REACH_JUMP, REACH_RUN, REACH_WALK, RISK_STRIPE } from '../data/rules.js';
 import { riskChance } from '../rules/falls.js';
 import { remaining, turnSteps } from '../core/state.js';
@@ -191,7 +191,9 @@ function buildRouteVisual(route) {
     }
   }
   // final facing marker (run / jump): translucent arrow on the destination hex
-  if (S.preview && route.entries && route.entries.length && S.mode !== 'walk') {
+  // (skipped while the facing arrows are shown on the destination hex, they carry the same info)
+  const arrowsOnDest = !S.busy && canAct() && !facingLocked();
+  if (S.preview && route.entries && route.entries.length && S.mode !== 'walk' && !arrowsOnDest) {
     const f = plannedFinalFacing(route);
     const end = route.endHex;
     const dv = dirVec(f);
@@ -229,18 +231,38 @@ export function updateArrows() {
   rt.arrowsVisible = !S.busy && canAct() && !facingLocked() && (S.facingMode || rt.arrived || !!S.preview);
   rt.arrowGroup.visible = rt.arrowsVisible;
   if (!rt.arrowsVisible) return;
-  const h = H(S.pos.q, S.pos.r);
+  // Arrows sit on the destination hex while a move is previewed, otherwise on the mech's hex.
+  let h = H(S.pos.q, S.pos.r);
+  if (S.preview) {
+    const cut = planRouteCut(S.preview);
+    const end = (cut && cut.ok !== false && cut.endHex) ? cut.endHex : S.preview;
+    h = H(end.q, end.r) || h;
+  }
   const c = hexToWorld(h.q, h.r);
   for (const a of rt.arrows) {
     const i = a.userData.dir;
     const dv = dirVec(i);
-    a.position.set(c.x + dv.x * R * 0.98, topY(h) + 0.25, c.z + dv.z * R * 0.98);
+    // The arrow overlaps the hex edge: lift it onto a higher neighbour so it stays visible.
+    const nb = H(h.q + DIRS[i][0], h.r + DIRS[i][1]);
+    const y = Math.max(topY(h), nb ? topY(nb) : -Infinity);
+    a.position.set(c.x + dv.x * R * 0.98, y + 0.25, c.z + dv.z * R * 0.98);
     // arrow geometry points along -z after rotateX? compute: shape y -> after rotateX(-PI/2): y->z? rotation x -90 maps (x,y,z)->(x,z,-y). So +y -> -z. Point is at -z. Rotate so -z aligns with dv: rotation.y = atan2(dv.x, dv.z) + PI
     a.rotation.y = Math.atan2(dv.x, dv.z) + Math.PI;
-    const base = S.preview ? plannedFinalFacing(planRouteCut(S.preview)) : S.facing;
-    const cost = facingTurnCost(base, i);
-    const path = S.preview ? planRouteCut(S.preview).cost : 0;
-    const afford = isFinite(cost) && path + cost <= remaining();
+    let base = S.preview ? plannedFinalFacing(planRouteCut(S.preview)) : S.facing;
+    let cost = facingTurnCost(base, i);
+    let afford = isFinite(cost) && (S.preview ? planRouteCut(S.preview).cost : 0) + (isFinite(cost) ? cost : 0) <= remaining();
+    if (S.preview && (S.mode === 'walk' || S.mode === 'run')) {
+      // Every facing reachable at the destination (by forward walk, sidestep/hold, reverse arc or an
+      // allowed final in-place turn) is shown with its total cost; others are greyed out.
+      const route = planRouteCut(S.preview, null);
+      const opts = route.facingOptions || routeFacingOptions(route);
+      base = route.defaultFacing ?? base;
+      const o = opts.get(i);
+      cost = o ? o.cost - (o.turnCost > 0 ? o.moveCost : o.cost) : Infinity;
+      if (o && o.turnCost === 0) cost = 0;
+      afford = !!o && o.cost <= remaining();
+      a.userData.total = o ? o.cost : null;
+    } else a.userData.total = null;
     const active = i === (S.preview ? (S.endFacing ?? base) : (S.facePreview ?? base));
     a.material.color.setHex(!afford ? 0x66707a : active ? 0xffffff : 0xffb13b);
     a.scale.setScalar(active ? 1.2 : 1);

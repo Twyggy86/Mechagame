@@ -1,16 +1,16 @@
 import * as THREE from 'three';
 import { ANIM } from '../data/anim-config.js';
 import { MECH_SCALE, LIMP_THRESHOLD } from '../data/rules.js';
+import { dirAngle, hexToWorld, shortAngle } from '../core/hex.js';
 import { rt } from '../core/runtime.js';
 import { S, legDmgIndex } from '../core/state.js';
 import { groundAt } from '../core/world.js';
-import { restFootWorld, smooth } from './feet.js';
+import { smooth } from './feet.js';
 
-// Limp v2.
+// Limp v2 + turning & sidestep.
 // Persistent damaged stance, plus a distance-driven cycle:
 // unload -> healthy step -> weight transfer -> drag (damaged foot slides) -> settle.
 
-const TEMPO_REF = 0.375;
 const clamp01 = v => Math.min(1, Math.max(0, v));
 const DEG = Math.PI / 180;
 
@@ -28,7 +28,7 @@ function limpTempo() {
   return Math.max(0.4, Number.isFinite(t) ? t : 1);
 }
 
-function durations() {
+export function limpDurations() {
   const A = ANIM.shared;
   const tempo = limpTempo();
   const unload = Math.max(0.05, A.limpUnloadSec ?? 0.324) / tempo;
@@ -40,16 +40,15 @@ function durations() {
 }
 
 function cycleDistance() {
-  // One cycle advances by the short healthy step. Phase seconds do not change step length.
+  // One cycle advances by the healthy step. Phase seconds do not change step length.
   return Math.max(0.12, (ANIM.shared.limpHealthyStride ?? 0.55) * MECH_SCALE);
 }
 
 // World speed while limping, relative to the default movement tempo.
-// The short stride is spread over the configured real-time phase durations.
+// The stride is spread over the configured real-time phase durations.
 export function limpTravelSpeed() {
-  return cycleDistance() / durations().total * (3 * Math.max(0.01, ANIM.shared.limpSpeedScale ?? 1 / 3));
+  return cycleDistance() / limpDurations().total * (3 * Math.max(0.01, ANIM.shared.limpSpeedScale ?? 1 / 3));
 }
-
 
 function smoother01(q) {
   q = clamp01(q);
@@ -64,10 +63,10 @@ function forwardFraction(u, D) {
   const uH = (D.unload + D.healthy) / total;
   const uT = uH + D.transfer / total;
   const T = Math.max(1e-4, uT - uH);
-  let S = ANIM.shared.limpTransferForwardShare ?? 0.55;
-  S = Math.min(0.92, Math.max(T, S));
-  const a = (1 - S) / Math.max(1e-4, 1 - T);
-  const b = (S - T) / (0.5 * T * Math.max(1e-4, 1 - T));
+  let S2 = ANIM.shared.limpTransferForwardShare ?? 0.55;
+  S2 = Math.min(0.92, Math.max(T, S2));
+  const a = (1 - S2) / Math.max(1e-4, 1 - T);
+  const b = (S2 - T) / (0.5 * T * Math.max(1e-4, 1 - T));
   u = clamp01(u);
   if (u <= uH) return a * u;
   if (u <= uT) {
@@ -83,7 +82,6 @@ function forwardOffset(u, D, C) {
   let off = (F - u) * C;
   const back = (ANIM.shared.limpSwingBack ?? 0.08) * MECH_SCALE;
   const total = D.total;
-  const uU = D.unload / total;
   const uH = (D.unload + D.healthy) / total;
   const uT = uH + D.transfer / total;
   let env = 0;
@@ -93,15 +91,15 @@ function forwardOffset(u, D, C) {
   return off;
 }
 
-// Walking vault. Height is in world units and is applied after the damaged-knee fit.
+// Walking/turning vault. Height is in world units and is applied after the damaged-knee fit.
 // It peaks late in transfer, as the pelvis comes over the planted healthy foot,
 // then lowers continuously through drag and settle.
-function walkingVault(p, D, C) {
+function walkingVault(tCycle, D) {
   const A = ANIM.shared;
   const transferRise = Math.max(0, A.limpTransferRise ?? 0.12);
   const arc = Math.max(0, A.limpTransferArc ?? 0.12);
   const peak = transferRise + arc;
-  const t = p / C * D.total;
+  const t = tCycle;
   const start = D.unload + D.healthy;
   const endTransfer = start + D.transfer;
   const endDrag = endTransfer + D.drag;
@@ -139,6 +137,118 @@ function walkingVault(p, D, C) {
   return { value: value * MECH_SCALE, weight: clamp01(value / peak) };
 }
 
+// Shared exact Bezier/straight path sampler used by both queue.js and limp.js.
+export function stepPathSample(a, u, next, prevDir, prevCenter) {
+  const pa = hexToWorld(a.a.q, a.a.r), pb = hexToWorld(a.b.q, a.b.r);
+  const baseYaw = a.reverse ? dirAngle((a.dir + 3) % 6) : (a.yaw != null ? a.yaw : (a.hold ? dirAngle(S.facing) : dirAngle(a.dir)));
+  let x = pa.x + (pb.x - pa.x) * u, z = pa.z + (pb.z - pa.z) * u;
+  let yaw = baseYaw;
+  let arcActive = false, arcSide = 0, arcS = 0;
+  const half = ANIM.shared.arcHalf;
+  const bez = (p0, p1, p2, s) => {
+    const ia = (1 - s) * (1 - s), ib = 2 * (1 - s) * s, ic = s * s;
+    return { x: ia * p0.x + ib * p1.x + ic * p2.x, z: ia * p0.z + ib * p1.z + ic * p2.z };
+  };
+  const tangent = (p0, p1, p2, s) => {
+    const dx = 2 * (1 - s) * (p1.x - p0.x) + 2 * s * (p2.x - p1.x);
+    const dz = 2 * (1 - s) * (p1.z - p0.z) + 2 * s * (p2.z - p1.z);
+    return Math.atan2(dx, dz);
+  };
+  if (next && !next.afterPivot && next.dir !== a.dir && u > 1 - half) {
+    const pc = hexToWorld(next.b.q, next.b.r);
+    const s = ((u - (1 - half)) / half) * 0.5;
+    const p0 = { x: pa.x + (pb.x - pa.x) * (1 - half), z: pa.z + (pb.z - pa.z) * (1 - half) };
+    const p2 = { x: pb.x + (pc.x - pb.x) * half, z: pb.z + (pc.z - pb.z) * half };
+    const p = bez(p0, { x: pb.x, z: pb.z }, p2, s);
+    x = p.x; z = p.z;
+    if (a.reverse) yaw = tangent(p0, { x: pb.x, z: pb.z }, p2, s) + Math.PI;
+    else if (!a.hold) yaw = tangent(p0, { x: pb.x, z: pb.z }, p2, s);
+    arcActive = true;
+    arcSide = shortAngle((next.hold && !next.reverse ? baseYaw : dirAngle(next.dir) + (next.reverse ? Math.PI : 0)) - baseYaw) > 0 ? 1 : -1;
+    arcS = s;
+  } else if (!a.afterPivot && prevDir != null && prevDir !== a.dir && u < half) {
+    const s = 0.5 + (u / half) * 0.5;
+    const prevC = prevCenter || pa;
+    const p0 = { x: prevC.x + (pa.x - prevC.x) * (1 - half), z: prevC.z + (pa.z - prevC.z) * (1 - half) };
+    const p2 = { x: pa.x + (pb.x - pa.x) * half, z: pa.z + (pb.z - pa.z) * half };
+    const p = bez(p0, { x: pa.x, z: pa.z }, p2, s);
+    x = p.x; z = p.z;
+    if (a.reverse) yaw = tangent(p0, { x: pa.x, z: pa.z }, p2, s) + Math.PI;
+    else if (!a.hold) yaw = tangent(p0, { x: pa.x, z: pa.z }, p2, s);
+    arcActive = true;
+    arcSide = shortAngle(baseYaw - dirAngle(prevDir)) > 0 ? 1 : -1;
+    arcS = s;
+  }
+  return { x, z, yaw, arcActive, arcSide, arcS };
+}
+
+function collectStepChain() {
+  const chain = [];
+  for (const an of rt.anims) {
+    if (an.type === 'step') chain.push(an);
+    else if (an.type === 'arrive') continue;
+    else break;
+  }
+  return chain;
+}
+
+// Evaluate arc-length remaining and optionally the exact (pos, yaw) at distAhead along queued steps.
+function sampleQueuedSteps(distAhead) {
+  const chain = collectStepChain();
+  if (!chain.length) return null;
+  let total = 0;
+  let found = null;
+  const N = 16;
+  for (let idx = 0; idx < chain.length; idx++) {
+    const st = chain[idx];
+    const next = idx + 1 < chain.length ? chain[idx + 1] : null;
+    const prevDir = idx === 0 ? st.prevDir : chain[idx - 1].dir;
+    const prevCenter = idx === 0 ? st.prevCenter : hexToWorld(chain[idx - 1].a.q, chain[idx - 1].a.r);
+    const u0 = idx === 0 ? clamp01(st.t || 0) : 0;
+    let prev = stepPathSample(st, u0, next, prevDir, prevCenter);
+    for (let j = 1; j <= N; j++) {
+      const u = u0 + (1 - u0) * (j / N);
+      const cur = stepPathSample(st, u, next, prevDir, prevCenter);
+      const seg = Math.hypot(cur.x - prev.x, cur.z - prev.z);
+      if (distAhead != null && !found && total + seg >= distAhead) {
+        const f = seg > 1e-6 ? (distAhead - total) / seg : 1;
+        found = {
+          pos: new THREE.Vector3(prev.x + (cur.x - prev.x) * f, 0, prev.z + (cur.z - prev.z) * f),
+          yaw: prev.yaw + shortAngle(cur.yaw - prev.yaw) * f,
+          atEnd: false,
+        };
+      }
+      total += seg;
+      prev = cur;
+    }
+    if (idx === chain.length - 1 && distAhead != null && !found) {
+      const endYaw = st.reverse ? dirAngle((st.dir + 3) % 6) : (st.hold ? (st.yaw != null ? st.yaw : dirAngle(S.facing)) : dirAngle(st.dir));
+      const pb = hexToWorld(st.b.q, st.b.r);
+      found = { pos: new THREE.Vector3(pb.x, 0, pb.z), yaw: endYaw, atEnd: true };
+    }
+  }
+  return { total, found };
+}
+
+export function restFootAt(idx, center, yaw, out = new THREE.Vector3()) {
+  const L = rt.mech.legs[idx];
+  const lx = L.hip.position.x * MECH_SCALE, lz = L.A[1] * MECH_SCALE;
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  out.set(center.x + lx * c + lz * s, 0, center.z - lx * s + lz * c);
+  out.y = groundAt(out.x, out.z) + L.ankleH * MECH_SCALE;
+  return out;
+}
+
+// Compute the side-by-side damaged foot position opposite the planted healthy foot at yaw.
+function sideBySideFoot(damaged, healthy, healthyPos, yaw, out = new THREE.Vector3()) {
+  const Ld = rt.mech.legs[damaged], Lh = rt.mech.legs[healthy];
+  const dlx = (Ld.hip.position.x - Lh.hip.position.x) * MECH_SCALE;
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  out.set(healthyPos.x + dlx * c, 0, healthyPos.z - dlx * s);
+  out.y = groundAt(out.x, out.z) + Ld.ankleH * MECH_SCALE;
+  return out;
+}
+
 function axisNow() {
   const a = rt.gaitAxis;
   if (a && a.lengthSq() > 0.01) return a.clone().setY(0).normalize();
@@ -167,23 +277,218 @@ function ensureStance(dt, damaged) {
   return st;
 }
 
+function currentFootWorldYaw(i) {
+  const y = rt.mech.root.rotation.y;
+  if (rt.limpIdleFootYaw && rt.limpIdleFootYaw[i] != null) return rt.limpIdleFootYaw[i];
+  return y;
+}
+
 function freshWalk() {
   const pins = [0, 1].map(i => {
     const p = new THREE.Vector3();
     rt.mech.legs[i].ankle.getWorldPosition(p);
+    groundFoot(p, i);
     return p;
   });
+  const pinYaw = [0, 1].map(i => currentFootWorldYaw(i));
+  const C = cycleDistance();
+  let cycleDist = C;
+  const queued = sampleQueuedSteps(null);
+  if (queued && queued.total > 0.25) {
+    const nCycles = Math.max(1, Math.round(queued.total / C));
+    cycleDist = queued.total / nCycles;
+  }
   return {
     dist: 0,
+    cycleDist,
     prevGait: rt.gaitDist || 0,
     pin: pins,
+    pinYaw,
     prevRoot: rt.mech.root.position.clone(),
     from: [null, null],
+    fromYaw: [pinYaw[0], pinYaw[1]],
     swing: false,
+    land: null,
+    landYaw: pinYaw[0],
     dragFrom: null,
+    dragFromYaw: pinYaw[0],
+    dragTo: null,
+    dragToYaw: pinYaw[0],
     dragging: false,
     fxT: 0,
     stop: null,
+  };
+}
+
+// ---------- In-place limp turn (Item 2: healthy side only, ~limpTurnStepDeg per cycle) ----------
+
+export function planLimpTurn(a) {
+  const damaged = damagedLegIndex();
+  const side = damaged >= 0 ? rt.mech.legs[damaged].side : 1;
+  const healthySide = -side;
+  a.from = rt.mech.root.rotation.y;
+  let delta = shortAngle(a.to - a.from);
+  // A 180° turn always rotates toward the healthy side.
+  if (Math.abs(Math.abs(delta) - Math.PI) < 0.05) {
+    delta = Math.PI * (healthySide > 0 ? 1 : -1);
+  }
+  a.delta = delta;
+  a.toN = a.from + delta;
+  const mag = Math.abs(delta);
+  if (mag < 0.03 || damaged < 0) {
+    a.n = 0;
+    a.dur = 0.01;
+    a.planned = true;
+    a.limpTurn = null;
+    return;
+  }
+  const stepDeg = Math.max(10, ANIM.shared.limpTurnStepDeg ?? 30);
+  const nCycles = Math.max(1, Math.round(mag / (stepDeg * DEG)));
+  const D = limpDurations();
+  a.n = nCycles;
+  a.dur = nCycles * D.total;
+  a.planned = true;
+  const center = rt.mech.root.position.clone();
+  const pins = [0, 1].map(i => restFootAt(i, center, a.from));
+  a.limpTurn = {
+    nCycles,
+    cycleDur: D.total,
+    stepDelta: delta / nCycles,
+    center,
+    damaged,
+    healthy: 1 - damaged,
+    side,
+    pin: pins,
+    pinYaw: [a.from, a.from],
+    prevPhase: null,
+    fxT: 0,
+  };
+  rt.limpWalk = null;
+}
+
+export function finishLimpTurn(a) {
+  if (!a || !a.limpTurn) return;
+  const center = a.limpTurn.center;
+  rt.limpIdleFeet = [0, 1].map(i => restFootAt(i, center, a.toN));
+  rt.limpIdleFootYaw = [a.toN, a.toN];
+  rt.limpPhase = 'stance';
+  rt.limpDrag = false;
+}
+
+function turnPose(a, dt) {
+  const T = a.limpTurn;
+  const D = limpDurations();
+  const A = ANIM.shared;
+  const k = Math.min(T.nCycles - 1, Math.floor(Math.max(0, a.t) / Math.max(1e-4, T.cycleDur)));
+  const tc = clamp01((a.t - k * T.cycleDur) / Math.max(1e-4, T.cycleDur)) * D.total;
+
+  const tU = D.unload;
+  const tH = tU + D.healthy;
+  const tT = tH + D.transfer;
+  const tD = tT + D.drag;
+
+  let phase = 'settle';
+  if (tc < tU) phase = 'unload';
+  else if (tc < tH) phase = 'healthy';
+  else if (tc < tT) phase = 'transfer';
+  else if (tc < tD) phase = 'drag';
+
+  const yaw0 = a.from + k * T.stepDelta;
+  const yaw1 = a.from + (k + 1) * T.stepDelta;
+  const damaged = T.damaged;
+  const healthy = T.healthy;
+  const side = T.side;
+  const towardDamaged = -side;
+  const unloadRoll = (A.limpUnloadRollDeg ?? 5) * DEG;
+  const stanceRoll = (A.limpStanceRollDeg ?? 8) * DEG;
+  const transferShift = (A.limpTransferShift ?? 0.22) * MECH_SCALE;
+
+  // Body rotates smoothly across healthy + transfer so velocity is continuous.
+  let bodyYaw = yaw0;
+  if (tc <= tU) bodyYaw = yaw0;
+  else if (tc >= tT) bodyYaw = yaw1;
+  else bodyYaw = yaw0 + T.stepDelta * smoother01((tc - tU) / Math.max(1e-4, tT - tU));
+  rt.mech.root.rotation.y = bodyYaw;
+
+  let extraRoll = 0, shiftToHealthy = 0, kneeEase = 0, extraDrop = 0;
+  if (phase === 'unload') {
+    extraRoll = towardDamaged * unloadRoll * smooth(tc / Math.max(1e-4, tU));
+  } else if (phase === 'healthy') {
+    extraRoll = towardDamaged * unloadRoll;
+  } else if (phase === 'transfer') {
+    const q = smoother01((tc - tH) / Math.max(1e-4, tT - tH));
+    extraRoll = towardDamaged * unloadRoll * (1 - q) - towardDamaged * stanceRoll * q;
+    shiftToHealthy = transferShift * q;
+    kneeEase = q;
+  } else if (phase === 'drag') {
+    extraRoll = -towardDamaged * stanceRoll;
+    shiftToHealthy = transferShift;
+    kneeEase = 1;
+  } else {
+    const u = smooth((tc - tD) / Math.max(1e-4, D.total - tD));
+    extraRoll = -towardDamaged * stanceRoll * (1 - u);
+    shiftToHealthy = transferShift * (1 - u);
+    kneeEase = 1 - u;
+    const sink = (A.limpSettleSink ?? 0.045) * MECH_SCALE;
+    const bump = Math.sin(Math.PI * u);
+    extraDrop = sink * bump * bump;
+  }
+
+  const h0 = restFootAt(healthy, T.center, yaw0);
+  const h1 = restFootAt(healthy, T.center, yaw1);
+  const d0 = restFootAt(damaged, T.center, yaw0);
+  const d1 = restFootAt(damaged, T.center, yaw1);
+
+  const feet = [null, null];
+  const footYaw = [yaw0, yaw0];
+  let stepFx = null, spark = 0, dust = false;
+
+  if (phase === 'unload') {
+    feet[healthy] = h0; footYaw[healthy] = yaw0;
+    feet[damaged] = d0; footYaw[damaged] = yaw0;
+  } else if (phase === 'healthy') {
+    const q = clamp01((tc - tU) / Math.max(1e-4, tH - tU));
+    const sq = smoother01(q);
+    // Healthy foot steps outward and slightly back along the turn arc.
+    const pos = h0.clone().lerp(h1, sq);
+    // Slight outward bow along healthy side so the sidestep clears cleanly.
+    const bow = Math.sin(Math.PI * q) * 0.06 * MECH_SCALE;
+    const midYaw = yaw0 + T.stepDelta * 0.5;
+    const outSide = -side; // healthy side in local X
+    pos.x += outSide * Math.cos(midYaw) * bow;
+    pos.z -= outSide * Math.sin(midYaw) * bow;
+    const lift = Math.sin(Math.PI * q);
+    pos.y = h0.y + (h1.y - h0.y) * sq + (A.limpHealthyLift ?? 0.22) * MECH_SCALE * lift * lift;
+    feet[healthy] = pos;
+    footYaw[healthy] = yaw0 + T.stepDelta * sq;
+    // Damaged foot is the pivot: pinned in position and yaw.
+    feet[damaged] = d0;
+    footYaw[damaged] = yaw0;
+  } else if (phase === 'transfer') {
+    if (T.prevPhase === 'healthy') stepFx = { leg: healthy, event: 'step', scale: 1.1 };
+    feet[healthy] = h1; footYaw[healthy] = yaw1;
+    // Damaged foot stays pinned during transfer.
+    feet[damaged] = d0; footYaw[damaged] = yaw0;
+  } else if (phase === 'drag') {
+    feet[healthy] = h1; footYaw[healthy] = yaw1;
+    const q = smoother01((tc - tT) / Math.max(1e-4, tD - tT));
+    const ang = yaw0 + T.stepDelta * q;
+    // Damaged foot slides along the circular ground arc and rotates to the new heading.
+    feet[damaged] = restFootAt(damaged, T.center, ang);
+    footYaw[damaged] = ang;
+    T.fxT += dt;
+    if (T.fxT > 0.1) { T.fxT = 0; spark = 2; dust = true; }
+  } else {
+    feet[healthy] = h1; footYaw[healthy] = yaw1;
+    feet[damaged] = d1; footYaw[damaged] = yaw1;
+  }
+  T.prevPhase = phase;
+
+  const vault = walkingVault(tc, D);
+  return {
+    feet, footYaw, drag: phase === 'drag', phase,
+    extraRoll, extraDrop, shiftToHealthy, rise: vault.value,
+    kneeEase, stepFx, spark, dust, forward: 0, pitch: 0, axis: null, vault,
   };
 }
 
@@ -193,25 +498,35 @@ export function updateLimpV2(dt, controlled) {
   const amount = smooth(clamp01(stance.amount));
   const side = stance.side || 1;
 
+  const activeTurn = damaged >= 0 && !controlled && !rt.slipPhase && rt.anims[0]?.type === 'turn' && rt.anims[0].limpTurn;
   const lab = rt.anims.length === 0 && rt.walkWeight > 0.5;
-  const stepping = damaged >= 0 && !controlled && !rt.slipPhase && (rt.anims.some(a => a.type === 'step') || lab);
+  const stepping = damaged >= 0 && !controlled && !activeTurn && !rt.slipPhase && (rt.anims.some(a => a.type === 'step') || lab);
 
   let gait = null;
-  if (stepping) {
+  if (activeTurn) {
+    gait = turnPose(rt.anims[0], dt);
+  } else if (stepping) {
     if (!rt.limpWalk || rt.limpWalk.stop) rt.limpWalk = freshWalk();
     const W = rt.limpWalk;
+    const rootNow = rt.mech.root.position;
+    if (!W.prevRoot) W.prevRoot = rootNow.clone();
+    const movedEarly = Math.hypot(rootNow.x - W.prevRoot.x, rootNow.z - W.prevRoot.z);
     const g = rt.gaitDist || 0;
     const dd = g - W.prevGait;
-    if (dd > 0 && dd < 2) W.dist += dd;
+    // Game: advance the cycle by the distance the root actually travelled, so clip-transition
+    // phase matching (which may shift rt.gaitDist by a stride) cannot desync the limp cycle.
+    // Lab treadmill: the root stays put, so use the gait advance.
+    const treadmill = rt.anims.length === 0;
+    if (treadmill) { if (dd > 0 && dd < 2) W.dist += dd; }
+    else if (movedEarly > 1e-6) W.dist += movedEarly;
     W.prevGait = g;
     // Treadmill keeps the root in place. Slide the planted feet back by the gait advance
     // that the root did not travel, so the lab walk stays under the body.
     const root = rt.mech.root.position;
     if (!W.prevRoot) W.prevRoot = root.clone();
-    const moved = Math.hypot(root.x - W.prevRoot.x, root.z - W.prevRoot.z);
     W.prevRoot.copy(root);
-    if (dd > 0 && dd < 2) {
-      const slip = Math.max(0, dd - moved);
+    if (treadmill && dd > 0 && dd < 2) {
+      const slip = Math.max(0, dd - movedEarly);
       if (slip > 1e-5) {
         const axis = axisNow();
         const shift = p => { if (p) p.addScaledVector(axis, -slip); };
@@ -230,9 +545,11 @@ export function updateLimpV2(dt, controlled) {
       p.y = groundAt(p.x, p.z) + rt.mech.legs[i].ankleH * MECH_SCALE;
       return p;
     });
+    const fromYaw = rt.limpWalk.pinYaw ? [...rt.limpWalk.pinYaw] : [rt.mech.root.rotation.y, rt.mech.root.rotation.y];
     rt.limpWalk.stop = {
       t: 0,
       from,
+      fromYaw,
       extraRoll: rt.limpWalk.body ? rt.limpWalk.body.extraRoll : 0,
       shiftToHealthy: rt.limpWalk.body ? rt.limpWalk.body.shiftToHealthy : 0,
       rise: rt.limpWalk.body ? rt.limpWalk.body.rise : 0,
@@ -249,12 +566,14 @@ export function updateLimpV2(dt, controlled) {
     const u = smooth(clamp01(st.t / 0.4));
     // Keep the feet where the step stopped. Sliding them to the rest pose dragged them 16-20 cm.
     const feet = [0, 1].map(i => st.from[i].clone());
+    const footYaw = st.fromYaw ? [...st.fromYaw] : [rt.mech.root.rotation.y, rt.mech.root.rotation.y];
     if (st.t >= 0.4) {
       rt.limpIdleFeet = feet.map(f => f.clone());
+      rt.limpIdleFootYaw = [...footYaw];
       rt.limpWalk = null;
     }
     gait = {
-      feet, drag: false, phase: 'stop', extraDrop: 0,
+      feet, footYaw, drag: false, phase: 'stop', extraDrop: 0,
       extraRoll: (st.extraRoll || 0) * (1 - u),
       shiftToHealthy: (st.shiftToHealthy || 0) * (1 - u),
       rise: (st.rise || 0) * (1 - u),
@@ -266,41 +585,11 @@ export function updateLimpV2(dt, controlled) {
     };
   }
 
-  if (!gait && controlled && rt.shuffleActive && damaged >= 0 && rt.limpTurnPhase) {
-    const A = ANIM.shared;
-    const ph = rt.limpTurnPhase;
-    const u = clamp01(rt.limpTurnU || 0);
-    const b = rt.limpTurnBounds || [0.14, 0.35, 0.54, 0.82];
-    const unloadRoll = (A.limpUnloadRollDeg ?? 5) * DEG;
-    const transferShift = (A.limpTransferShift ?? 0.22) * MECH_SCALE;
-    const transferRise = (A.limpTransferRise ?? 0.08) * MECH_SCALE;
-    gait = { feet: null, drag: ph === 'drag', phase: ph, extraRoll: 0, shiftToHealthy: 0, rise: 0, kneeEase: 0 };
-    if (u < b[0]) {
-      gait.extraRoll = -side * unloadRoll * smooth(u / Math.max(1e-4, b[0]));
-    } else if (u < b[1]) {
-      gait.extraRoll = -side * unloadRoll;
-    } else if (u < b[2]) {
-      const q = smooth((u - b[1]) / Math.max(1e-4, b[2] - b[1]));
-      gait.extraRoll = -side * unloadRoll * (1 - q);
-      gait.shiftToHealthy = transferShift * q;
-      gait.rise = transferRise * q;
-      gait.kneeEase = q;
-    } else if (u < b[3]) {
-      gait.shiftToHealthy = transferShift;
-      gait.rise = transferRise;
-      gait.kneeEase = 1;
-    } else {
-      const q = smooth((u - b[3]) / Math.max(1e-4, 1 - b[3]));
-      gait.shiftToHealthy = transferShift * (1 - q);
-      gait.rise = transferRise * (1 - q);
-      gait.kneeEase = 1 - q;
-    }
-  }
-
   if (!gait && damaged >= 0 && rt.limpIdleFeet && !controlled) {
-    gait = { feet: rt.limpIdleFeet.map(f => f.clone()), drag: false, phase: 'stance', extraRoll: 0, shiftToHealthy: 0, rise: 0, kneeEase: 0 };
+    const footYaw = rt.limpIdleFootYaw ? [...rt.limpIdleFootYaw] : [rt.mech.root.rotation.y, rt.mech.root.rotation.y];
+    gait = { feet: rt.limpIdleFeet.map(f => f.clone()), footYaw, drag: false, phase: 'stance', extraRoll: 0, shiftToHealthy: 0, rise: 0, kneeEase: 0 };
   }
-  if (damaged < 0) rt.limpIdleFeet = null;
+  if (damaged < 0) { rt.limpIdleFeet = null; rt.limpIdleFootYaw = null; }
 
   if (stance.amount <= 0.001 && !gait) return null;
 
@@ -314,6 +603,7 @@ export function updateLimpV2(dt, controlled) {
 
   const out = {
     feet: gait ? gait.feet : null,
+    footYaw: gait ? gait.footYaw || null : null,
     pelvisX: shift,
     pelvisY: -drop,
     roll,
@@ -330,6 +620,7 @@ export function updateLimpV2(dt, controlled) {
   };
   if (gait) {
     out.feet = gait.feet;
+    out.footYaw = gait.footYaw || null;
     // extraRoll is a signed offset in radians, already aimed at the damaged or healthy side.
     out.roll += gait.extraRoll || 0;
     out.pelvisRoll += (gait.extraRoll || 0) * (A.limpPelvisRollScale ?? 1.5);
@@ -363,8 +654,8 @@ export function updateLimpV2(dt, controlled) {
 }
 
 function walkPose(W, damaged, dt) {
-  const D = durations();
-  const C = cycleDistance();
+  const D = limpDurations();
+  const C = W.cycleDist || cycleDistance();
   const healthy = 1 - damaged;
   const axis = axisNow();
   const p = ((W.dist % C) + C) % C;
@@ -402,7 +693,7 @@ function walkPose(W, damaged, dt) {
   } else if (phase === 'transfer' || phase === 'drag') {
     if (phase === 'transfer') {
       const u = clamp01((p - tH) / Math.max(1e-4, tT - tH));
-      const q = u * u * u * (u * (u * 6 - 15) + 10);
+      const q = smoother01(u);
       // Lateral shift and roll toward level coincide with the forward surge.
       extraRoll = towardDamaged * unloadRoll * (1 - q) - towardDamaged * stanceRoll * q;
       shiftToHealthy = transferShift * q;
@@ -426,65 +717,108 @@ function walkPose(W, damaged, dt) {
   }
 
   const feet = [null, null];
+  const footYaw = [W.pinYaw[0], W.pinYaw[1]];
   let stepFx = null;
   let spark = 0;
   let dust = false;
   const healthySwing = phase === 'healthy';
   const drag = phase === 'drag';
+  const maxTurnRad = Math.max(5, A.limpWalkTurnDeg ?? 25) * DEG;
 
   if (healthySwing && !W.swing) {
     W.swing = true;
     W.from[healthy] = W.pin[healthy].clone();
+    W.fromYaw[healthy] = W.pinYaw[healthy];
+    const remCycle = C - p;
+    const pred = sampleQueuedSteps(remCycle);
+    if (pred && pred.found) {
+      const rawDelta = shortAngle(pred.found.yaw - W.fromYaw[healthy]);
+      const finalCycle = pred.found.atEnd || pred.total <= C * 1.15;
+      const clamped = finalCycle ? rawDelta : THREE.MathUtils.clamp(rawDelta, -maxTurnRad, maxTurnRad);
+      W.landYaw = W.fromYaw[healthy] + clamped;
+      W.land = restFootAt(healthy, pred.found.pos, W.landYaw);
+    } else if (rt.arcActive && rt.labTurnRate) {
+      // Lab walking arc turn preview: predict root on circular arc ahead by remCycle.
+      const y0 = rt.mech.root.rotation.y;
+      const dYaw = THREE.MathUtils.clamp(rt.labTurnRate * remCycle, -maxTurnRad, maxTurnRad);
+      const yEnd = y0 + dYaw;
+      const midY = y0 + dYaw * 0.5;
+      const chord = Math.abs(dYaw) > 1e-4 ? remCycle * (2 * Math.sin(dYaw * 0.5) / dYaw) : remCycle;
+      const posEnd = new THREE.Vector3(
+        rt.mech.root.position.x + Math.sin(midY) * chord,
+        0,
+        rt.mech.root.position.z + Math.cos(midY) * chord,
+      );
+      W.landYaw = yEnd;
+      W.land = restFootAt(healthy, posEnd, W.landYaw);
+    } else {
+      W.landYaw = rt.mech.root.rotation.y;
+      const to = W.from[healthy].clone().addScaledVector(axis, C);
+      groundFoot(to, healthy);
+      W.land = to;
+    }
   }
   if (!healthySwing && W.swing) {
     W.swing = false;
     if (W.land) {
       W.pin[healthy] = W.land.clone();
+      W.pinYaw[healthy] = W.landYaw;
       stepFx = { leg: healthy, event: 'step', scale: 1.2 };
     }
   }
   if (healthySwing) {
     const q = clamp01((p - tU) / Math.max(1e-4, tH - tU));
-    const sq = q * q * q * (q * (q * 6 - 15) + 10);
+    const sq = smoother01(q);
     const from = W.from[healthy];
-    const to = from.clone().addScaledVector(axis, cycleDistance());
-    groundFoot(to, healthy);
-    W.land = to;
+    const to = W.land || from.clone().addScaledVector(axis, C);
     const pos = from.clone().lerp(to, sq);
     const arc = Math.sin(Math.PI * q);
     pos.y = from.y + (to.y - from.y) * sq + (A.limpHealthyLift ?? 0.22) * MECH_SCALE * arc * arc;
     feet[healthy] = pos;
+    footYaw[healthy] = W.fromYaw[healthy] + shortAngle(W.landYaw - W.fromYaw[healthy]) * sq;
   } else {
     feet[healthy] = W.pin[healthy].clone();
+    footYaw[healthy] = W.pinYaw[healthy];
   }
 
   if (drag && !W.dragging) {
     W.dragging = true;
     W.dragFrom = W.pin[damaged].clone();
+    W.dragFromYaw = W.pinYaw[damaged];
+    W.dragToYaw = W.pinYaw[healthy];
+    // Side by side with the planted healthy foot in the new heading.
+    W.dragTo = sideBySideFoot(damaged, healthy, W.pin[healthy], W.dragToYaw);
   }
   if (!drag && W.dragging) {
     W.dragging = false;
-    if (W.dragTo) W.pin[damaged] = W.dragTo.clone();
+    if (W.dragTo) {
+      W.pin[damaged] = W.dragTo.clone();
+      W.pinYaw[damaged] = W.dragToYaw;
+    }
   }
   if (drag) {
     const q0 = clamp01((p - tT) / Math.max(1e-4, tD - tT));
-    const q = q0 * q0 * q0 * (q0 * (q0 * 6 - 15) + 10);
+    const q = smoother01(q0);
     const from = W.dragFrom;
-    const healthyPos = W.pin[healthy];
-    // Side by side: same forward coordinate as the healthy foot, own lateral offset.
-    const rel = healthyPos.clone().sub(from);
-    const along = rel.dot(axis);
-    const to = from.clone().addScaledVector(axis, along);
-    groundFoot(to, damaged);
-    W.dragTo = to;
+    const to = W.dragTo || sideBySideFoot(damaged, healthy, W.pin[healthy], W.pinYaw[healthy]);
     const pos = from.clone().lerp(to, q);
+    // On a turn, bow the drag slightly outward so the foot traces a smooth arc.
+    const dYaw = shortAngle(W.dragToYaw - W.dragFromYaw);
+    if (Math.abs(dYaw) > 0.02) {
+      const midYaw = W.dragFromYaw + dYaw * 0.5;
+      const bow = Math.sin(Math.PI * q0) * Math.abs(dYaw) * 0.18 * MECH_SCALE;
+      pos.x += side * Math.cos(midYaw) * bow;
+      pos.z -= side * Math.sin(midYaw) * bow;
+    }
     groundFoot(pos, damaged);
     feet[damaged] = pos;
+    footYaw[damaged] = W.dragFromYaw + dYaw * q;
     W.fxT += dt;
     if (W.fxT > 0.1) { W.fxT = 0; spark = 2; dust = true; }
   } else {
     feet[damaged] = W.pin[damaged].clone();
     groundFoot(feet[damaged], damaged);
+    footYaw[damaged] = W.pinYaw[damaged];
   }
 
   // Forward progress of the pelvis is slower than the root while the healthy leg
@@ -492,24 +826,24 @@ function walkPose(W, damaged, dt) {
   const forward = forwardOffset(p / C, D, C);
   let pitch = 0;
   const pitchDeg = A.limpTransferPitchDeg ?? 4;
+  const fwd = new THREE.Vector3(Math.sin(rt.mech.root.rotation.y), 0, Math.cos(rt.mech.root.rotation.y));
+  const fwdAlign = clamp01(axis.dot(fwd));
   if (phase === 'transfer') {
     const q = clamp01((p - tH) / Math.max(1e-4, tT - tH));
-    const sq = q * q * q * (q * (q * 6 - 15) + 10);
-    pitch = pitchDeg * DEG * Math.sin(Math.PI * sq);
+    const sq = smoother01(q);
+    pitch = pitchDeg * DEG * Math.sin(Math.PI * sq) * fwdAlign;
   } else if (phase === 'drag') {
     const q = clamp01((p - tT) / Math.max(1e-4, tD - tT));
-    pitch = pitchDeg * DEG * (1 - q * q * q * (q * (q * 6 - 15) + 10)) * 0.35;
+    pitch = pitchDeg * DEG * (1 - smoother01(q)) * 0.35 * fwdAlign;
   }
 
-  const vault = walkingVault(p, D, C);
+  const vault = walkingVault(p / C * D.total, D);
   rise = vault.value;
   W.body = { extraRoll, shiftToHealthy, rise, kneeEase, forward, pitch, vault };
-  return { feet, drag, phase, extraRoll, extraDrop, shiftToHealthy, rise, kneeEase, stepFx, spark, dust, forward, pitch, axis, vault };
+  return { feet, footYaw, drag, phase, extraRoll, extraDrop, shiftToHealthy, rise, kneeEase, stepFx, spark, dust, forward, pitch, axis, vault };
 }
 
 // Bend the damaged knee toward its limit while the damaged stance is active.
-// The foot stays where IK placed it only if the bend is modest; we blend knee rotation
-// and re-solve is not done, so the limit is applied as extra knee flexion scaled by stance.
 export function fitDamagedKnee(m, idx, foot, bend, ease) {
   if (idx < 0 || !foot || bend <= 0.001) return;
   const L = m.legs[idx];
@@ -580,9 +914,6 @@ export function fitDamagedKnee(m, idx, foot, bend, ease) {
 export function applyDamagedKnee(L, bend, ease) {
   const limit = (ANIM.shared.limpDamagedKneeLimitDeg ?? 55) * DEG;
   const unload = (ANIM.shared.limpDamagedUnloadKneeDeg ?? 12) * DEG;
-  // knee.rotation.x is 0 in the modeled rest bend. Negative/positive flexion depends on rig.
-  // Increase the backward bend by rotating the knee, then keep the foot by leaving IK result
-  // mostly intact: small added flexion.
   const extra = bend * limit * 0.15 * (1 - 0.6 * ease) - ease * unload * 0.15;
   L.knee.rotation.x += extra;
 }

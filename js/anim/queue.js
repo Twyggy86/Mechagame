@@ -2,11 +2,11 @@ import * as THREE from 'three';
 import { ANIM } from '../data/anim-config.js';
 import { MECH_SCALE, MODES, TURN_BP, mechTempo, mechTime } from '../data/rules.js';
 import { turnSteps } from '../core/state.js';
-import { damagedLegIndex, limpTravelSpeed } from './limp.js';
+import { damagedLegIndex, finishLimpTurn, limpTravelSpeed, planLimpTurn, stepPathSample } from './limp.js';
 import { addHeat } from '../rules/heat.js';
 import { DIR_NAMES, dirAngle, hexDist, hexToWorld, shortAngle } from '../core/hex.js';
 import { rt } from '../core/runtime.js';
-import { S, facingLocked } from '../core/state.js';
+import { S, facingLocked, remaining } from '../core/state.js';
 import { topY } from '../core/world.js';
 import { onArrive } from '../rules/falls.js';
 import { planShuffle, releaseFeet, smooth, updateShuffle } from './feet.js';
@@ -46,7 +46,15 @@ export function applyPendingEndFacing() {
   addHeat(cost * MODES[S.lockedMode || 'walk'].heat);
   if (S.heat >= 100) { S.shutdown = true; S.shutNext = true; S.manualShut = false; }
   S.facing = want;
-  queueTurn(dirAngle(want), want, false);
+  // This turn is appended after the move settled; finishing it must return control.
+  rt.anims.push({ type: 'turn', to: dirAngle(want), t: 0, dir: want, manual: false, finalTurn: true });
+}
+
+function unlockAfterTurn(a) {
+  if (a.manual || (a.finalTurn && rt.anims.length === 0)) {
+    S.busy = false;
+    rt.refreshOverlays();
+  }
 }
 
 export function finishMove() {
@@ -314,6 +322,9 @@ export function updateAnim(dt) {
     const speed = limpTravelSpeed() * (mechTempo() / 0.375) * (ANIM.shared.walkSpeed / 3.3) * direction;
     if (speed > 0 && Number.isFinite(speed)) watchdog = Math.max(watchdog, len / speed * 2 + 2);
   }
+  if (a.type === 'turn' && damagedLegIndex() >= 0) {
+    watchdog = Math.max(watchdog, (a.dur || 16) + 3);
+  }
   if (rt.queueAge > watchdog) {
     rt.anims.length = 0;
     rt.jumpBrace = 0;
@@ -328,21 +339,42 @@ export function updateAnim(dt) {
     return;
   }
   if (a.type === 'turn') {
-    if (!a.planned) planShuffle(a);
+    const limpingTurn = damagedLegIndex() >= 0;
+    if (!a.planned) {
+      if (limpingTurn) planLimpTurn(a);
+      else planShuffle(a);
+    }
     if (a.dir !== undefined) S.facing = a.dir;
     rt.walkWeight = Math.max(0, rt.walkWeight - dt * 4);
-    if (a.n === 0) { rt.mech.root.rotation.y = a.toN; releaseFeet(); rt.anims.shift(); if (a.manual) { S.busy = false; rt.refreshOverlays(); } return; }
+    if (a.n === 0) {
+      rt.mech.root.rotation.y = a.toN;
+      if (a.limpTurn) finishLimpTurn(a);
+      releaseFeet(); rt.anims.shift();
+      unlockAfterTurn(a);
+      return;
+    }
     a.t += dt;
     const u = Math.min(1, a.t / a.dur);
-    updateShuffle(a, u);
-    rt.shuffleActive = true;
-    const moving = a.steps?.find(st => u >= st.t0 && u < st.t1);
-    if (moving) rt.lastMovedFoot = moving.leg;
-    if (u >= 1) {
-      rt.mech.root.rotation.y = a.toN;
-      releaseFeet(); rt.shuffleActive = false;
-      rt.anims.shift();
-      if (a.manual) { S.busy = false; rt.refreshOverlays(); }
+    if (a.limpTurn) {
+      rt.shuffleActive = false;
+      releaseFeet();
+      if (u >= 1) {
+        rt.mech.root.rotation.y = a.toN;
+        finishLimpTurn(a);
+        rt.anims.shift();
+        unlockAfterTurn(a);
+      }
+    } else {
+      updateShuffle(a, u);
+      rt.shuffleActive = true;
+      const moving = a.steps?.find(st => u >= st.t0 && u < st.t1);
+      if (moving) rt.lastMovedFoot = moving.leg;
+      if (u >= 1) {
+        rt.mech.root.rotation.y = a.toN;
+        releaseFeet(); rt.shuffleActive = false;
+        rt.anims.shift();
+        unlockAfterTurn(a);
+      }
     }
   } else if (a.type === 'step') {
     const pa = hexToWorld(a.a.q, a.a.r), pb = hexToWorld(a.b.q, a.b.r);
@@ -357,6 +389,12 @@ export function updateAnim(dt) {
     }
     if (a.t === 0) {
       a.yaw = a.hold ? dirAngle(S.facing) : dirAngle(a.dir);
+      if (a.reverse) {
+        // Reverse arc: start from the current body heading and end facing opposite the travel.
+        a.revFromYaw = rt.mech.root.rotation.y;
+        const prevStep0 = rt.lastStep;
+        a.revStart = !(prevStep0 && prevStep0.reverse && prevStep0.b === a.a);
+      }
       a.axis = new THREE.Vector3(pb.x - pa.x, 0, pb.z - pa.z).normalize();
       const prev = rt.lastStep;
       a.prevDir = prev ? prev.dir : null;
@@ -367,62 +405,37 @@ export function updateAnim(dt) {
     const u = Math.min(1, a.t);
     const next = rt.anims.find((an, i) => i > 0 && an.type === 'step');
     const prevStep = a.prevDir;
-    let x = pa.x + (pb.x - pa.x) * u, z = pa.z + (pb.z - pa.z) * u;
-    let yaw = a.yaw;
-    rt.arcActive = false;
-    rt.arcSide = 0;
-    const half = ANIM.shared.arcHalf;
-    const bez = (p0, p1, p2, s) => {
-      const ia = (1 - s) * (1 - s), ib = 2 * (1 - s) * s, ic = s * s;
-      return { x: ia * p0.x + ib * p1.x + ic * p2.x, z: ia * p0.z + ib * p1.z + ic * p2.z };
-    };
-    const tangent = (p0, p1, p2, s) => {
-      const dx = 2 * (1 - s) * (p1.x - p0.x) + 2 * s * (p2.x - p1.x);
-      const dz = 2 * (1 - s) * (p1.z - p0.z) + 2 * s * (p2.z - p1.z);
-      return Math.atan2(dx, dz);
-    };
-    if (next && next.dir !== a.dir && u > 1 - half) {
-      const pc = hexToWorld(next.b.q, next.b.r);
-      const s = ((u - (1 - half)) / half) * 0.5;
-      const p0 = { x: pa.x + (pb.x - pa.x) * (1 - half), z: pa.z + (pb.z - pa.z) * (1 - half) };
-      const p2 = { x: pb.x + (pc.x - pb.x) * half, z: pb.z + (pc.z - pb.z) * half };
-      const p = bez(p0, { x: pb.x, z: pb.z }, p2, s);
-      x = p.x; z = p.z;
-      if (!a.hold) yaw = tangent(p0, { x: pb.x, z: pb.z }, p2, s);
-      rt.arcActive = true;
-      rt.arcSide = shortAngle((next.hold ? a.yaw : dirAngle(next.dir)) - a.yaw) > 0 ? 1 : -1;
-    } else if (prevStep != null && prevStep !== a.dir && u < half) {
-      const s = 0.5 + (u / half) * 0.5;
-      const prevC = a.prevCenter || pa;
-      const p0 = { x: prevC.x + (pa.x - prevC.x) * (1 - half), z: prevC.z + (pa.z - prevC.z) * (1 - half) };
-      const p2 = { x: pa.x + (pb.x - pa.x) * half, z: pa.z + (pb.z - pa.z) * half };
-      const p = bez(p0, { x: pa.x, z: pa.z }, p2, s);
-      x = p.x; z = p.z;
-      if (!a.hold) yaw = tangent(p0, { x: pa.x, z: pa.z }, p2, s);
-      rt.arcActive = true;
-      rt.arcSide = shortAngle(a.yaw - dirAngle(prevStep)) > 0 ? 1 : -1;
-    }
+    const sample = stepPathSample(a, u, next, prevStep, a.prevCenter);
+    const { x, z, yaw, arcS } = sample;
+    rt.arcActive = sample.arcActive;
+    rt.arcSide = sample.arcSide;
     const e = smooth(u);
     const y = topY(a.a) + (topY(a.b) - topY(a.a)) * e;
     const prev = rt.mech.root.position.clone();
     rt.mech.root.position.set(x, y, z);
     rt.gaitDist += Math.hypot(x - prev.x, z - prev.z);
     if (dt > 1e-4) rt.rootVel.set((x - prev.x) / dt, 0, (z - prev.z) / dt);
-    if (!a.hold) {
+    if (a.reverse) {
+      // sample.yaw already faces opposite the (possibly arcing) travel direction.
+      let ry = yaw;
+      if (a.revStart && a.revFromYaw != null) {
+        // Blend the initial heading offset out over the first reverse step (smoothstep: no velocity jump).
+        const off = shortAngle(a.revFromYaw - (dirAngle(a.dir) + Math.PI));
+        ry += off * (1 - smooth(u));
+      }
+      rt.mech.root.rotation.y = ry;
+      if (u >= 1) S.facing = (a.dir + 3) % 6;
+    } else if (!a.hold) {
       rt.mech.root.rotation.y = yaw;
       S.facing = a.dir;
     } else rt.mech.root.rotation.y = a.yaw;
-    rt.gaitAxis.copy(a.axis);
+    if (!a.hold && rt.arcActive) rt.gaitAxis.set(Math.sin(yaw), 0, Math.cos(yaw));
+    else rt.gaitAxis.copy(a.axis);
     rt.gaitRun = !!a.run;
     rt.gaitBack = !!a.hold;
-    rt.gaitStrafe = !!a.hold && ((a.dir - S.facing + 6) % 6) !== 3;
+    rt.gaitStrafe = !!a.hold && !a.reverse && ((a.dir - S.facing + 6) % 6) !== 3;
     const bob = ANIM[rt.mech.kind];
     // Lean into the curve: peak at mid-arc, zero on the straight approach and exit.
-    let arcS = 0;
-    if (rt.arcActive) {
-      if (next && next.dir !== a.dir && u > 1 - half) arcS = ((u - (1 - half)) / half) * 0.5;
-      else if (prevStep != null && prevStep !== a.dir && u < half) arcS = 0.5 + (u / half) * 0.5;
-    }
     const curve = rt.arcActive ? Math.sin(Math.PI * Math.min(1, Math.max(0, arcS))) : 0;
     const amp = a.run ? bob.leanRun : a.hold ? bob.leanBack : bob.leanWalk;
     const wantLean = -amp * (rt.arcSide || 0) * curve;

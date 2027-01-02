@@ -32,6 +32,9 @@ export const MANUAL_VULN = 25;     // info only: enemies +25 % to hit a shut-dow
 export const TURN_BP = 1;          // BP per 60° when the legs do not follow the last step
 
 // Limp: a leg at or above this damage drags. 100 % is out of action and is not handled in this batch.
+// Movement restriction: a limping mech moves and turns only within the 180° healthy-leg semicircle
+// (straight ahead and straight back included); front/back-damaged directions and turns toward the
+// damaged side are disallowed.
 export const LIMP_THRESHOLD = 80;
 export const LIMP_TEST_DMG = 85;
 export const LIMP_WALK_DIV = 2;    // walk MP halved, rounded down, minimum 1

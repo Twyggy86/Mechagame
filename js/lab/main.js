@@ -7,7 +7,7 @@ import { buildHeavy, buildLight } from '../models/index.js';
 import { poseMech } from '../anim/pose.js';
 import { updateAnim, queueTurn } from '../anim/queue.js';
 import { releaseFeet } from '../anim/feet.js';
-import { damagedLegIndex, limpTravelSpeed } from '../anim/limp.js';
+import { damagedLegIndex, limpDurations, limpTravelSpeed } from '../anim/limp.js';
 import { updateDust, updateSmoke, updateSparks } from '../anim/smoke.js';
 import { updateSlipFx, clearSlipFx } from '../anim/slip/terrain.js';
 import { dirAngle } from '../core/hex.js';
@@ -17,7 +17,11 @@ import { requestTransition } from '../anim/transition.js';
 const STORE = 'mechagame-anim';
 const CLIPS = [
   ['walk', CLIP_MODS.walk.label], ['run', CLIP_MODS.run.label], ['back', CLIP_MODS.back.label], ['strafe', CLIP_MODS.strafe.label],
-  ['turn', CLIP_MODS.turn.label], ['arc', CLIP_MODS.arc.label], ['limpL', 'Kulhání L'], ['limpR', 'Kulhání P'],
+  ['turn', CLIP_MODS.turn.label], ['arc', CLIP_MODS.arc.label],
+  ['limpL', 'Kulhání L'], ['limpR', 'Kulhání P'],
+  ['limpTurnL', 'Kulhání otočení L'], ['limpTurnR', 'Kulhání otočení P'],
+  ['limpStrafeL', 'Kulhání úkrok L'], ['limpStrafeR', 'Kulhání úkrok P'],
+  ['limpArcL', 'Kulhání zatáčka L'], ['limpArcR', 'Kulhání zatáčka P'],
   ['slip', 'Uklouznutí'], ['fall', CLIP_MODS.fall.label],
   ['shut', CLIP_MODS.shutdown.label], ['idle', CLIP_MODS.idle.label],
 ];
@@ -101,13 +105,20 @@ function resetClip(fromLoop) {
   rt.mech.root.userData.shifted = false;
   history.length = 0;
   samples.length = 0;
-  if (clip === 'limpL' || clip === 'limpR') {
+  rt.labTurnRate = 0;
+  rt.limpWalk = null;
+  rt.limpIdleFeet = null;
+  rt.limpIdleFootYaw = null;
+  if (clip.startsWith('limp')) {
+    const isLeft = clip.endsWith('L');
     if (fromLoop && limpLabHold === 'repaired') S.legDmg = [0, 0];
-    else if (clip === 'limpL') S.legDmg = [85, 0];
-    else S.legDmg = [0, 85];
+    else S.legDmg = isLeft ? [85, 0] : [0, 85];
     if (!fromLoop) limpLabHold = 'damaged';
   } else if (!fromLoop) limpLabHold = null;
   if (clip === 'turn') queueTurn(dirAngle(1), 1, false);
+  // In-place limp turn to the healthy side: left damaged -> turn right (-60°); right damaged -> turn left (+60°).
+  if (clip === 'limpTurnL') queueTurn(-Math.PI / 3, 1, false);
+  if (clip === 'limpTurnR') queueTurn(Math.PI / 3, 5, false);
   if (clip === 'slip') {
     ground.material.color.setHex(TERRAIN_COLOR[slipUi.terrain] || TERRAIN_COLOR.plain);
   } else {
@@ -141,6 +152,13 @@ function seek(target) {
 
 function clipDuration() {
   if (clip === 'turn') return 1.4;
+  if (clip === 'limpTurnL' || clip === 'limpTurnR') {
+    const stepDeg = Math.max(10, ANIM.shared.limpTurnStepDeg ?? 30);
+    return Math.max(1, Math.round(60 / stepDeg)) * limpDurations().total + 0.4;
+  }
+  if (clip === 'limpArcL' || clip === 'limpArcR' || clip === 'limpStrafeL' || clip === 'limpStrafeR') {
+    return limpDurations().total * 3;
+  }
   if (clip === 'slip') return 4.2;
   if (clip === 'fall') return 4.4;
   if (clip === 'shut') return 4.2;
@@ -155,27 +173,52 @@ function drive(dt) {
     else { time = dur; playing = false; }
   }
   const slipWarm = clip === 'slip' && time < 0.7 && slipUi.entry !== 'stand';
-  const moving = clip === 'walk' || clip === 'run' || clip === 'back' || clip === 'strafe' || clip === 'arc' || clip === 'limpL' || clip === 'limpR' || slipWarm;
+  const limpStrafe = clip === 'limpStrafeL' || clip === 'limpStrafeR';
+  const limpArc = clip === 'limpArcL' || clip === 'limpArcR';
+  const moving = clip === 'walk' || clip === 'run' || clip === 'back' || clip === 'strafe' || clip === 'arc' || clip === 'limpL' || clip === 'limpR' || limpStrafe || limpArc || slipWarm;
   if (moving) {
     const gait = slipWarm ? slipUi.entry : clip;
-    let speed = slipWarm ? slipUi.speed : (gait === 'run' ? ANIM.shared.runSpeed : ANIM.shared.walkSpeed) * (gait === 'back' ? ANIM.shared.backSpeed : gait === 'strafe' ? ANIM.shared.strafeSpeed : 1);
+    const isStrafe = gait === 'strafe' || limpStrafe;
+    let speed = slipWarm ? slipUi.speed : (gait === 'run' ? ANIM.shared.runSpeed : ANIM.shared.walkSpeed) * (gait === 'back' ? ANIM.shared.backSpeed : isStrafe ? ANIM.shared.strafeSpeed : 1);
     if (!slipWarm && damagedLegIndex() >= 0) {
-      const direction = gait === 'back' ? ANIM.shared.backSpeed : gait === 'strafe' ? ANIM.shared.strafeSpeed : 1;
+      const direction = gait === 'back' ? ANIM.shared.backSpeed : isStrafe ? ANIM.shared.strafeSpeed : 1;
       speed = limpTravelSpeed() / MECH_SCALE * (ANIM.shared.walkSpeed / 3.3) * direction;
     }
     rt.walkWeight = 1;
     rt.gaitRun = gait === 'run';
-    rt.gaitBack = gait === 'back' || gait === 'strafe';
-    rt.gaitStrafe = gait === 'strafe';
-    rt.gaitAxis.set(gait === 'strafe' ? 1 : 0, 0, gait === 'back' ? -1 : 1).normalize();
-    rt.rootVel.copy(rt.gaitAxis).multiplyScalar(speed * MECH_SCALE);
-    rt.gaitDist += speed * dt * MECH_SCALE;
-    if (!treadmill) rt.mech.root.position.addScaledVector(rt.gaitAxis, speed * dt * MECH_SCALE);
-    if (gait === 'arc') {
+    rt.gaitBack = gait === 'back' || isStrafe;
+    rt.gaitStrafe = isStrafe;
+    const ds = speed * dt * MECH_SCALE;
+    if (limpArc) {
+      const turnSign = clip === 'limpArcL' ? -1 : 1; // left damaged -> turn right (-); right damaged -> turn left (+)
+      const C = Math.max(0.12, (ANIM.shared.limpHealthyStride ?? 1.05) * MECH_SCALE);
+      const rateYaw = turnSign * (ANIM.shared.limpWalkTurnDeg ?? 25) * (Math.PI / 180) / C;
       rt.arcActive = true;
-      rt.arcSide = 1;
-      rt.mech.root.rotation.y = Math.sin(time * 1.4) * 0.7;
-    } else rt.mech.root.rotation.y = 0;
+      rt.arcSide = turnSign;
+      rt.labTurnRate = rateYaw;
+      rt.mech.root.rotation.y += rateYaw * ds;
+      const yaw = rt.mech.root.rotation.y;
+      rt.gaitAxis.set(Math.sin(yaw), 0, Math.cos(yaw)).normalize();
+    } else {
+      rt.labTurnRate = 0;
+      if (limpStrafe) {
+        // Left damaged -> sidestep right (-X); right damaged -> sidestep left (+X).
+        rt.gaitAxis.set(clip === 'limpStrafeL' ? -1 : 1, 0, 0);
+      } else {
+        rt.gaitAxis.set(gait === 'strafe' ? 1 : 0, 0, gait === 'back' ? -1 : 1).normalize();
+      }
+      if (gait === 'arc') {
+        rt.arcActive = true;
+        rt.arcSide = 1;
+        rt.mech.root.rotation.y = Math.sin(time * 1.4) * 0.7;
+      } else {
+        rt.arcActive = false;
+        rt.mech.root.rotation.y = 0;
+      }
+    }
+    rt.rootVel.copy(rt.gaitAxis).multiplyScalar(speed * MECH_SCALE);
+    rt.gaitDist += ds;
+    if (!treadmill) rt.mech.root.position.addScaledVector(rt.gaitAxis, ds);
     if (gait === 'limp') S.legDmg = slipUi.foot === 0 ? [85, 0] : [0, 85];
     if (gait === 'jump') rt.jumpLift = Math.max(0, 1 - time / 0.7);
   } else if (clip === 'idle') {
@@ -194,7 +237,7 @@ function drive(dt) {
     rt.anims.push(slipOverrides());
     rt.slipQueued = true;
   }
-  if (clip === 'turn' || clip === 'slip' || clip === 'fall') updateAnim(dt);
+  if (clip === 'turn' || clip === 'limpTurnL' || clip === 'limpTurnR' || clip === 'slip' || clip === 'fall') updateAnim(dt);
   if (treadmill && moving) {
     rt.mech.root.position.x = 0;
     rt.mech.root.position.z = 0;
@@ -312,6 +355,8 @@ const SLIDERS = {
     ['shared.limpTransferForwardShare', 'Podíl přesunu vpřed', 0.2, 0.9],
     ['shared.limpTransferPitchDeg', 'Předklon při přesunu', 0, 12, '°'],
     ['shared.limpSwingBack', 'Zadržení při kroku', 0, 0.3],
+    ['shared.limpWalkTurnDeg', 'Zatáčení za krok', 5, 45, '°'],
+    ['shared.limpTurnStepDeg', 'Otočení na místě', 10, 60, '°'],
     ['heavy.limpTempo', 'Tempo TomCat', 0.5, 1.6],
     ['light.limpTempo', 'Tempo TinyCat', 0.5, 1.8],
     ['shared.sparkSize', 'Jiskry', 0.05, 0.8],
@@ -333,7 +378,7 @@ const SLIDERS = {
   fall: [['shared.fallLift', 'Zdvih po pádu', 0, 1.4], ['shared.fallDur', 'Pád', 0.3, 2, 's'], ['shared.standDur', 'Vstávání', 0.4, 2.5, 's']],
   shut: [['shared.idleFade', 'Útlum klidu', 0.2, 3, 's']],
 };
-SLIDERS.limpR = SLIDERS.limpL;
+SLIDERS.limpR = SLIDERS.limpTurnL = SLIDERS.limpTurnR = SLIDERS.limpStrafeL = SLIDERS.limpStrafeR = SLIDERS.limpArcL = SLIDERS.limpArcR = SLIDERS.limpL;
 
 function getPath(path) {
   return path.split('.').reduce((o, k) => o[k], ANIM);

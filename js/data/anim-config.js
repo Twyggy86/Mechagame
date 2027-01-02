@@ -100,6 +100,8 @@ export const ANIM_DEFAULT = {
     limpTransferForwardShare: 0.55, // fraction of the cycle forward travel done in transfer
     limpTransferPitchDeg: 4,      // forward torso pitch during the transfer surge
     limpSwingBack: 0.08,
+    limpWalkTurnDeg: 25,          // max heading turn per walking limp cycle, degrees
+    limpTurnStepDeg: 30,          // degrees per in-place limp turn cycle (60° = 2 cycles)
     limpKneePullSmoothSec: 0.16,  // ease of the horizontal damaged-knee pull          // extra pelvis hold-back while the healthy leg reaches, model units
 
     shuffleLift: 0.26,
