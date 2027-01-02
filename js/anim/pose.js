@@ -200,7 +200,9 @@ export function poseMech(t, dt) {
     if (limpPose && limpPose.feet && limpPose.feet[idx] && !fc) {
       target = limpPose.feet[idx];
       pitch = 0;
-      footYaw = 0;
+      footYaw = limpPose.footYaw && limpPose.footYaw[idx] != null
+        ? shortAngle(limpPose.footYaw[idx] - m.root.rotation.y)
+        : 0;
       if (rt.stanceLock) rt.stanceLock[idx] = null;
     }
     const jump = rt.anims[0];

@@ -1,10 +1,10 @@
 import { MODES, RESTART_BP, TURN_BP } from '../data/rules.js';
-import { dirAngle, dirBetween, hexDist, hexToWorld, key, nearestDir, shortAngle } from '../core/hex.js';
+import { DIR_NAMES, dirAngle, dirBetween, hexDist, hexToWorld, key, nearestDir, shortAngle } from '../core/hex.js';
 import { rt } from '../core/runtime.js';
-import { S, budget, canAct, facingLocked, remaining, turnSteps } from '../core/state.js';
+import { S, budget, canAct, damagedLeg, facingLocked, remaining, turnSteps } from '../core/state.js';
 import { H, topY } from '../core/world.js';
 import { TERRAIN } from '../data/rules.js';
-import { facingTurnCost, planRouteCut, plannedFinalFacing, routeTotalCost } from '../rules/movement.js';
+import { facingTurnCost, planRouteCut, plannedFinalFacing, routeEndFacing, routeFacingOptions, routeTotalCost } from '../rules/movement.js';
 import { applyTurnCooling, manualShutdown, shutdownMessage } from '../rules/heat.js';
 import { addHeat } from '../rules/heat.js';
 import { fallenMessage } from '../rules/falls.js';
@@ -63,19 +63,39 @@ export function setFacing(i) {
   if (facingLocked()) { S.log = 'Po běhu je natočení nohou zamčené do konce tahu. Trup lze otočit o ±60°.'; rt.refreshOverlays(); return; }
   // While a route is previewed, the arrow only chooses the facing at the end of the move.
   if (S.preview) {
+    // The end-facing arrow picks the cheapest route that ends in this facing
+    // (forward walk, sidestep / hold, reverse arc, or arrival plus an allowed in-place turn).
+    if (S.mode === 'walk' || S.mode === 'run') {
+      const route = planRouteCut(S.preview, null);
+      const opts = route.facingOptions || routeFacingOptions(route);
+      const o = opts.get(i);
+      if (!o) {
+        S.log = damagedLeg() >= 0 ? 'S poškozenou nohou se tímto směrem natočit nelze.' : 'Tímto směrem se na cílovém hexu natočit nelze.';
+        rt.refreshOverlays(); return;
+      }
+      if (o.cost > remaining()) { S.log = 'Na toto konečné natočení nezbývá dost BP.'; rt.refreshOverlays(); return; }
+      const def = route.defaultFacing;
+      S.endFacing = i === def ? null : i;
+      const style = o.turnCost > 0 ? 'po přesunu otočením na místě' : o.gait === 'rev' ? 'couváním po oblouku' : o.gait === 'hold' ? 's drženým natočením (úkrok/couvání)' : 'chůzí vpřed';
+      S.log = 'Konečné natočení ' + DIR_NAMES[i] + ' ' + style + ': ' + o.cost + ' BP.';
+      rt.refreshOverlays();
+      return;
+    }
     const route = planRouteCut(S.preview);
     const base = plannedFinalFacing(route);
     const cost = facingTurnCost(base, i);
     const total = route.cost + (isFinite(cost) ? cost : 99);
-    if (!isFinite(cost) || total > remaining()) { S.log = 'Na toto konečné natočení nezbývá dost BP.'; rt.refreshOverlays(); return; }
+    if (!isFinite(cost)) { S.log = damagedLeg() >= 0 ? 'S poškozenou nohou se tímto směrem natočit nelze.' : 'Na toto konečné natočení nezbývá dost BP.'; rt.refreshOverlays(); return; }
+    if (total > remaining()) { S.log = 'Na toto konečné natočení nezbývá dost BP.'; rt.refreshOverlays(); return; }
     S.endFacing = i === base ? null : i;
     S.log = S.endFacing == null ? 'Konečné natočení podle posledního kroku, bez příplatku.' : 'Konečné natočení navíc ' + cost + ' BP.';
     rt.refreshOverlays();
     return;
   }
   if (i === S.facing && Math.abs(shortAngle(dirAngle(i) - rt.mech.root.rotation.y)) < 0.01) return;
+  const cost = facingTurnCost(S.facing, i);
+  if (!isFinite(cost)) { S.log = 'S poškozenou nohou se nelze otáčet na poškozenou stranu.'; rt.refreshOverlays(); return; }
   const steps = turnSteps(S.facing, i);
-  const cost = steps * TURN_BP;
   if (cost > remaining()) { S.log = 'Na otočení nezbývá dost BP (' + cost + ' BP).'; rt.refreshOverlays(); return; }
   if (S.facePreview !== i) {
     S.facePreview = i;
@@ -135,11 +155,14 @@ export function confirmMove() {
   const total = routeTotalCost(route);
   if (!route.ok || total > remainingSafe() || !route.entries.length) return;
   const endFacing = S.endFacing;
+  const chosen = route.chosen && !route.cut ? route.chosen : null;
+  // Only an in-place turn that the chosen route actually needs is queued after the move.
+  const pendingTurn = chosen ? (chosen.turnCost > 0 ? chosen.facing : null) : endFacing;
   S.preview = null; S.waypoints = []; S.endFacing = null;
   rt.arrived = false; S.facingMode = false;
   S.busy = true;
   S.lockedMode = S.mode;
-  rt.pendingEndFacing = endFacing;
+  rt.pendingEndFacing = pendingTurn;
   const mode = S.mode;
   const hold = mode === 'walk' && S.holdFacing;
   rt.moveCtx = { mode, cost: 0, heatAdd: 0, hexes: 0, stopped: null, last: null };
@@ -153,11 +176,17 @@ export function confirmMove() {
     } else {
       // First step, or a move after stopping: turn in place to the step direction, then walk.
       // Later direction changes on the same path stay on the visual arc. Hold-facing skips the turn.
-      if (!hold && rt.anims.every(an => an.type !== 'step')) {
-        const dir = dirBetween(en.from, en.to);
-        if (dir !== S.facing) queueTurn(dirAngle(dir), dir, false);
+      const firstStyle = en.style || (hold ? 'hold' : 'fwd');
+      if (firstStyle === 'fwd' && !hold || firstStyle === 'fwd' && en.style) {
+        if (rt.anims.every(an => an.type !== 'step')) {
+          const dir = dirBetween(en.from, en.to);
+          if (dir !== S.facing) queueTurn(dirAngle(dir), dir, false);
+        }
       }
-      rt.anims.push({ type: 'step', a: en.from, b: en.to, t: 0, dir: dirBetween(en.from, en.to), run: mode === 'run', hold });
+      if (en.pivotCost > 0) queueTurn(dirAngle(en.pivotFacing), en.pivotFacing, false);
+      const style = en.style || (hold ? 'hold' : 'fwd');
+      const stepHold = style === 'hold' || style === 'rev' ? true : (en.style ? false : hold);
+      rt.anims.push({ type: 'step', a: en.from, b: en.to, t: 0, dir: dirBetween(en.from, en.to), run: mode === 'run', hold: stepHold, reverse: style === 'rev', afterPivot: en.pivotCost > 0 });
     }
     rt.anims.push({ type: 'arrive', en, mode });
   }
