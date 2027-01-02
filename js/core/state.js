@@ -1,4 +1,4 @@
-import { LIMP_THRESHOLD, LIMP_WALK_DIV, MODES } from '../data/rules.js';
+import { LIMP_THRESHOLD, LIMP_WALK_DIV, MECH_ARMOR, MODES } from '../data/rules.js';
 import { START, START_FACING, START_LOG } from '../data/maps/test.js';
 
 export const S = {
@@ -23,7 +23,10 @@ export const S = {
   fallen: false,         // lying on the side after a fall
   fallMode: 'walk',      // mode in which the mech fell (stand-up cost)
   fallSide: 1,
-  damage: 0,             // placeholder fall damage counter
+  landingSide: 'side',   // 'front' | 'back' | 'side'
+  armor: { ...MECH_ARMOR.heavy },
+  lastSlipOutcome: null,
+  damage: 0,             // total falls counter
   needStand: false,      // fell last turn, must stand up first
   legDmg: [0, 0],        // left, right leg damage 0-100, pilot view facing forward
   facePreview: null,     // facing arrow waiting for a second click
@@ -56,3 +59,14 @@ export const budget = () => {
   return mp;
 };
 export const remaining = () => Math.max(0, budget() - S.spent);
+
+export function resetArmor(kind = S.kind) {
+  const base = MECH_ARMOR[kind] || MECH_ARMOR.heavy;
+  S.armor = { front: base.front, rear: base.rear };
+}
+
+export function applyArmorDamage(front = 0, rear = 0) {
+  if (!S.armor) resetArmor();
+  S.armor.front = Math.max(0, S.armor.front - Math.max(0, front));
+  S.armor.rear = Math.max(0, S.armor.rear - Math.max(0, rear));
+}

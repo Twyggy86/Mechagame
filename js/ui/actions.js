@@ -1,7 +1,7 @@
 import { MODES, RESTART_BP, TURN_BP } from '../data/rules.js';
 import { DIR_NAMES, dirAngle, dirBetween, hexDist, hexToWorld, key, nearestDir, shortAngle } from '../core/hex.js';
 import { rt } from '../core/runtime.js';
-import { S, budget, canAct, damagedLeg, facingLocked, remaining, turnSteps } from '../core/state.js';
+import { S, budget, canAct, damagedLeg, facingLocked, remaining, resetArmor, turnSteps } from '../core/state.js';
 import { H, topY } from '../core/world.js';
 import { TERRAIN } from '../data/rules.js';
 import { facingTurnCost, planRouteCut, plannedFinalFacing, routeEndFacing, routeFacingOptions, routeTotalCost } from '../rules/movement.js';
@@ -229,7 +229,7 @@ export function newTurn() {
 
 export function switchKind(kind) {
   if (S.busy) return;
-  S.kind = kind; spawnMech(S.kind);
+  S.kind = kind; resetArmor(kind); spawnMech(S.kind);
   releaseFeet();
   placeMechAt(H(S.pos.q, S.pos.r));
   rt.mech.root.rotation.y = dirAngle(S.facing);

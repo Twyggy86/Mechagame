@@ -4,12 +4,13 @@ import { MECH_SCALE } from '../../data/rules.js';
 import { worldToHex } from '../../core/hex.js';
 import { rt } from '../../core/runtime.js';
 import { H, groundAt } from '../../core/world.js';
+import { spawnSurfaceFx } from '../smoke.js';
 
 const FX = {
-  plain: { slide: 1.00, kind: 'dust', color: 0xb9a98c, n: 6 },
-  water: { slide: 1.38, kind: 'splash', color: 0x6aa8c4, n: 10 },
-  rubble: { slide: 0.78, kind: 'pebble', color: 0x8a8074, n: 8 },
-  forest: { slide: 0.90, kind: 'leaf', color: 0x6d7a3c, n: 8 },
+  plain:  { slide: 1.00, friction: 1.00, jerk: 0.05, kind: 'dust',   color: 0xb9a98c, n: 6 },
+  water:  { slide: 1.45, friction: 0.45, jerk: 0.00, kind: 'splash', color: 0x6aa8c4, n: 10 },
+  rubble: { slide: 0.72, friction: 1.75, jerk: 0.25, kind: 'pebble', color: 0x8a8074, n: 8 },
+  forest: { slide: 0.90, friction: 1.15, jerk: 0.08, kind: 'leaf',   color: 0x6d7a3c, n: 8 },
 };
 
 export function terrainAt(x, z) {
@@ -20,15 +21,19 @@ export function terrainAt(x, z) {
 }
 
 export function terrainFx(name) {
-  const table = ANIM.shared.slip?.terrain || {};
+  const slip = ANIM.shared.slip || {};
   const base = FX[name] || FX.plain;
-  const slide = table[name] ?? base.slide;
-  return { ...base, slide };
+  return {
+    ...base,
+    slide: slip.terrain?.[name] ?? base.slide,
+    friction: slip.friction?.[name] ?? base.friction,
+    jerk: slip.jerk?.[name] ?? base.jerk,
+  };
 }
 
-export function slideFactor(name) {
-  return terrainFx(name).slide;
-}
+export function slideFactor(name) { return terrainFx(name).slide; }
+export function frictionOf(name) { return terrainFx(name).friction; }
+export function jerkOf(name) { return terrainFx(name).jerk; }
 
 function cap() {
   return ANIM.shared.slip?.fxCap ?? 24;
@@ -40,7 +45,7 @@ function ensureFx() {
 }
 
 export function spawnSlipFx(terrain, origin, dir, burst = 1) {
-  if (!rt.smokeGroup || !rt.puffGeo) return;
+  if (!rt.smokeGroup || !rt.puffGeo || !origin) return;
   const spec = terrainFx(terrain);
   const list = ensureFx();
   const n = Math.max(1, Math.round(spec.n * burst));
@@ -80,6 +85,14 @@ export function spawnSlipFx(terrain, origin, dir, burst = 1) {
       grow: splash || spec.kind === 'dust' ? 0.55 : 0.05,
     });
   }
+}
+
+// Impact FX reusing surface FX (dust/splash/forest/rubble) plus slip debris burst.
+export function spawnImpactFx(terrain, origin, dir, scale = 1.2) {
+  if (!origin) return;
+  const groundY = groundAt(origin.x, origin.z);
+  spawnSurfaceFx('land', { x: origin.x, y: groundY, z: origin.z }, terrain, scale);
+  spawnSlipFx(terrain, origin, dir, scale);
 }
 
 export function updateSlipFx(dt) {

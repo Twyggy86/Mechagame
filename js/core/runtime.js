@@ -55,6 +55,8 @@ export const rt = {
   reachRes: null,
   routeRisk: new Map(),
   forcedRoll: null,
+  forcedSlipOpts: null,
+  footfallJustFired: false,
   raycaster: new THREE.Raycaster(),
   refreshOverlays: null,
   pendingScale: null,
